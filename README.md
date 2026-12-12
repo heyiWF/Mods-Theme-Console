@@ -2,6 +2,14 @@
 
 为 [ClockMods Ultimate / Ultimate Compose](https://github.com/heyiWF/ClockMods) 和 [CalendarMods Pro](https://github.com/heyiWF/CalendarMods) 提供统一的主题运营后台。一个面板管理两个独立目录。支持图形化配色、图片与字体上传、JSON 导入导出、草稿、审核、驳回、发布、上下架、版本回退草稿与操作记录。
 
+## 界面预览
+
+以下截图来自浏览器自动化验收，使用两个后端的示例主题。面板初次部署不预装示例。
+
+[桌面主题管理](docs/console-1440.png) · [桌面主题编辑器](docs/editor-1440.png) · [手机主题管理](docs/console-390.png) · [手机主题编辑器](docs/editor-390.png)
+
+![统一主题管理](docs/console-1440.png)
+
 ## 一次部署三个服务
 
 目标环境为一台 Linux 主机，具备 Git、Docker Engine、Compose v2 和访问 GitHub、Docker 镜像源、PyPI 的能力。需支持 docker compose up --wait。无需在宿主机安装 Python。仓库不附带默认密码和线上数据。
@@ -63,6 +71,14 @@ curl -i http://127.0.0.1:8766/v1/catalog
 7. 已发布主题点「版本」查看历史。创建新版本会复用旧素材，同时提升版本号。回退时从目标旧版创建新草稿，经审核后用更高版本发布。不要直接降低 version 或 revision。
 8. 下架仅从推荐中移除，用户既有安装和已发布的资源仍可使用。重新上架无需提高版本。ClockMods 同步后直接更新已安装配色，Pro 在商店点「更新」才下载新包；用户已修改的样式优先。
 9. 「操作记录」跨产品显示最近 200 次面板操作，时间为 UTC。每个服务当前支持最多 200 个主题 ID，含下架项，完整 JSON 快照上限 1 MiB。通过独立 CLI 发布会绕过面板流程，仅给受信任的运维人员主机和容器权限。
+
+### 用示例跑通一次流程
+
+在全新的测试环境登录面板，选择 ClockMods 并导入 [薄荷轨道](https://github.com/heyiWF/ClockMods-Backend/blob/main/examples/theme.json)。保存、提交、审核通过后，公开目录仍为空。首次点击上架后，确认 clockmods 的 revision 变成 1，calendarmods 保持为 0。两个 Ultimate 分支分别同步目录，在时钟商店找到并安装薄荷轨道。
+
+在版本记录中选「创建新版本」，保留 ID 和模板，修改强调色后发布。下一次同步应继承新强调色，保留原安装位置和个人修改过的其他属性。下架后推荐页应隐藏该主题，已安装页仍可使用。
+
+对 CalendarMods 可使用 [青湾](https://github.com/heyiWF/CalendarMods-Backend/blob/main/examples/theme.json) 作为起点，勾选附带图片并上传可分发的素材。测试默认填充和个人覆盖，发布新版本后在推荐页点击「更新」。模拟下载中断时，旧版应保持可用。可对比公开目录中的摘要和下载字节的 SHA-256。
 
 ## 账号与权限
 
