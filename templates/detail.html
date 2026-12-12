@@ -5,11 +5,11 @@
 {% if row.note %}<p class="notice">{{row.note}}</p>{% endif %}
 {% if 'image' in slots %}<img class="cover" src="/{{product}}/draft/{{row.number}}/image" alt="上传的主题图片">{% endif %}
 {% for slot,data in slots.items() %}<p>{{slot}} · {{data.size}} 字节<small class="hash">{{data.sha256}}</small></p>{% endfor %}
-<h3>提交内容</h3><pre>{{theme|tojson(indent=2)}}</pre>
+{% if design %}<p><a class="button primary" href="/studio/{{product}}/review/{{row.number}}">查看交互画板</a></p>{% endif %}<h3>提交内容</h3><pre>{{theme|tojson(indent=2)}}</pre>
 {% if previous %}<details><summary>对照当前线上版本 v{{previous.version}}</summary><pre>{{previous|tojson(indent=2)}}</pre></details>{% endif %}</section>
-<section class="panel block"><h2>审核与发布</h2><p>请核实作者、素材授权、模板、版本和颜色。上架后客户端即可同步。</p>
-{% if row.state in ('draft','rejected') and can_edit %}<a class="button" href="/{{product}}/edit?number={{row.number}}">编辑草稿</a>{% endif %}
-{% for op in (['submit','discard'] if row.state in ('draft','rejected') and can_edit else ['approve','reject'] if row.state=='pending' and can_review else ['publish','reject'] if row.state=='approved' and can_review else []) %}
+<section class="panel block"><h2>审核与发布</h2><p>请核实作者、素材授权、模板、版本和颜色。只有已启用同步的客户端能获取上架版本。{% if design %}请检查画板及下方原生模板配置。现有 Android 模板仅支持下方配置，完整自由图层另行发布。{% endif %}</p>
+{% if row.state in ('draft','rejected') and can_edit and not design %}<a class="button" href="/{{product}}/edit?number={{row.number}}">编辑草稿</a>{% endif %}
+{% for op in (['submit','discard'] if row.state in ('draft','rejected') and can_edit and not design else ['approve','reject'] if row.state=='pending' and can_review else ['publish','reject'] if row.state=='approved' and can_review else []) %}
 <form class="op" method="post" action="/{{product}}/draft/{{row.number}}/{{op}}" {% if op in ('discard','publish') %}data-confirm="确认{{actions[op]}}「{{theme.title}}」？"{% endif %}>{{csrf()}}<input type="hidden" name="token" value="{{row.token}}">
 {% if op in ('approve','reject') %}<textarea maxlength="500" aria-label="{{actions[op]}}意见" placeholder="{{'驳回原因（必填）' if op=='reject' else '审核意见（选填）'}}" name="note" {{'required' if op=='reject'}}></textarea>{% endif %}
 <button class="{{'red' if op in ('reject','discard') else 'primary'}}">{{actions[op]}}</button></form>

@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block extra %}<script type="module" src="/static/library.js"></script>{% endblock %}{% block title %}我的主题库{% endblock %}{% block body %}
+<header><div><h1>我的主题库</h1><p>你好，{{g.users[g.user].display or g.user}}。从模板开始，或继续上次的设计。</p></div></header>
+<form action="/studio/new" method="post" class="panel block staff">{{csrf()}}
+<label>主题名称<input name="title" required maxlength="40" placeholder="给设计起个名字"></label>
+<label>设计类型<select name="kind">{% for kind,label in kinds.items() %}<option value="{{kind}}">{{'CalendarMods' if kind=='pro' else 'ClockMods'}} · {{label}}</option>{% endfor %}</select></label>
+<button class="primary">＋ 新建设计</button></form>
+{% set tab=request.args.get('tab','') %}{% set app=request.args.get('product','') %}
+<div class="shelf">{% for code,label in [('', '全部')] + statuses.items()|list %}<a class="button {{'primary' if tab==code}}" href="?tab={{code}}&product={{app}}">{{label}}</a>{% endfor %}</div>
+<div class="works">{% for r in entries if not tab or tab==r.status or tab=='shared' and r.shared %}
+{% set path='/studio/'+r.product+'/'+r.id %}<section class="panel block">
+<a class="tile {{r.kind}}" href="{{path}}"><canvas data-project="{{path}}" data-kind="{{r.kind}}" aria-label="{{r.title}}"></canvas><small>{{names[r.product]}} · {{kinds[r.kind]}}</small></a>
+<h3><a href="{{path}}">{{r.title}}</a></h3><p>{{statuses[r.status]}} {{' · 已共享' if r.shared}} · {{'我的作品' if r.mine else '@'+r.author}} {{' · 只读' if not r.editable}}</p>
+<small>{{r.updated}} UTC · r{{r.rev}}</small>{% if r.note %}<p>审核意见　{{r.note}}</p>{% endif %}
+<div class="shelf"><a class="button" href="{{path}}">{{'继续编辑' if r.editable else '查看画板'}}</a>
+{% if r.mine or r.editing %}<form method="post" action="{{path}}/copy">{{csrf()}}<button>创建副本</button></form>{% endif %}
+{% if r.mine and not r.latest %}<form method="post" action="{{path}}/delete" data-confirm="永久删除该草稿和所有素材？">{{csrf()}}<input type="hidden" name="rev" value="{{r.rev}}"><button class="red">删除</button></form>{% endif %}</div></section>
+{% else %}<p>这里还没有作品。</p>{% endfor %}</div>{% endblock %}

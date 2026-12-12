@@ -18,5 +18,5 @@ fetch_backend() {
     git -C "$path" checkout --detach "$ref"
     test "$(git -C "$path" rev-parse HEAD)" = "$ref"
 }
-fetch_backend clockmods ClockMods cfb220c181e01c69e39eab007e70b7f3941b2aed
-fetch_backend calendarmods CalendarMods 5730d503d18d82772fbe405efeba0a52fd98cb9b
+fetch_backend clockmods ClockMods 6d0e6bec4a594633e5f11b562aeea5457d74e430
+fetch_backend calendarmods CalendarMods e2aea98cd29188d20bc28cdbd11e2ca0bf786223

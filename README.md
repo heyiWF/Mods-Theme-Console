@@ -2,6 +2,16 @@
 
 为 [ClockMods Ultimate / Ultimate Compose](https://github.com/heyiWF/ClockMods) 和 [CalendarMods Pro](https://github.com/heyiWF/CalendarMods) 提供统一的主题运营后台。一个面板管理两个独立目录。支持图形化配色、图片与字体上传、JSON 导入导出、草稿、审核、驳回、发布、上下架、版本回退草稿与操作记录。
 
+## 开发者工作台
+
+[账号与权限、编辑器操作、动态字段、设备模拟及发布协议](STUDIO.md)
+
+管理员在「用户管理」邀请成员。开发者可在私人主题库中拖放图层、上传素材、共享作品并投稿。运营人员可查看审核快照、处理上架下架并查阅统计。三个 Android 客户端默认离线，完整自由图层另有版本化 API，现有原生模板只读取兼容样式。
+
+![ClockMods 时钟画板](docs/studio-clock.png)
+
+[ClockMods 日历](docs/studio-calendar.png) · [CalendarMods 日历](docs/studio-pro.png)
+
 ## 界面预览
 
 以下截图来自浏览器自动化验收，使用两个后端的示例主题。面板初次部署不预装示例。
@@ -83,13 +93,15 @@ curl -i http://127.0.0.1:8766/v1/catalog
 ## 账号与权限
 
 ```sh
+sh deploy.sh user designer developer
+sh deploy.sh user ops operator
 sh deploy.sh user olivia editor
 sh deploy.sh user reviewer01 reviewer
 sh deploy.sh user admin admin
 sh deploy.sh user olivia remove
 ```
 
-editor 负责创建、编辑、提交和删除未发布草稿。reviewer 负责审核、驳回、发布、下架和重新上架。admin 具有全部权限，可单人完成全部流程。若需要编辑与审核分离，日常使用不同的 editor、reviewer 账号，将 admin 作为受控维护账号。再次设置同名账号会更换角色与密码，并令旧会话失效。禁止移除最后一个管理员。登录会话有效 8 小时。账号配置位于 ops 卷，密码只保存哈希。登录限制为每个连接来源每分钟最多 10 次尝试，使用反向代理时可在代理层追加按来源限流。
+管理员可直接在网页创建 developer、operator 和 admin，旧版分权账号继续有效。editor 负责创建、编辑、提交和删除未发布草稿。reviewer 负责审核、驳回、发布、下架和重新上架。admin 具有全部权限，可单人完成全部流程。若需要编辑与审核分离，日常使用不同的 editor、reviewer 账号，将 admin 作为受控维护账号。再次设置同名账号会更换角色与密码，并令旧会话失效。禁止移除最后一个管理员。登录会话有效 8 小时。账号配置位于 ops 卷，密码只保存哈希。登录限制为每个连接来源每分钟最多 10 次尝试，使用反向代理时可在代理层追加按来源限流。
 
 ## 维护、升级与恢复
 

@@ -10,11 +10,11 @@ import sqlite3
 import sys
 import tarfile
 import tempfile
-import fcntl
+from accounts import ROLES, change, locked_users
 from contextlib import closing
 from pathlib import Path
 
-from werkzeug.security import generate_password_hash
+
 
 STATE = Path(os.getenv("OPS_STATE", "/data/ops"))
 USERS = STATE / "users.json"
@@ -24,28 +24,16 @@ DBS = {"clock.db": Path(os.getenv("CLOCK_DB", "/data/clock/themes.sqlite3")),
 
 
 def account(name, role, password=None, initial=False):
-    if not re.fullmatch(r"[a-zA-Z0-9._-]{2,32}", name):
-        raise ValueError("Use a 2-32 character account ID")
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not SECRET.exists():
-        with SECRET.open("xb") as out:
-            out.write(secrets.token_bytes(48))
-    users = json.loads(USERS.read_text()) if USERS.exists() else {}
-    if initial and users:
-        return
-    if role == "remove":
-        users.pop(name)
-    else:
-        if password is None:
+    with locked_users(STATE) as users:
+        if not SECRET.exists():
+            with SECRET.open("xb") as out:
+                out.write(secrets.token_bytes(48))
+        if initial and users:
+            return
+        if role != "remove" and password is None:
             password = os.getenv("OPS_BOOTSTRAP_PASSWORD") or getpass.getpass("Password (12+ characters): ")
-        if len(password) < 12:
-            raise ValueError("Password must contain 12 or more characters")
-        users[name] = dict(role=role, hash=generate_password_hash(password), stamp=secrets.token_hex(16))
-    if not any(u["role"] == "admin" for u in users.values()):
-        raise ValueError("Keep at least one administrator")
-    with tempfile.NamedTemporaryFile("w", dir=STATE, delete=False) as out:
-        json.dump(users, out)
-    os.replace(out.name, USERS)
+        change(users, name, role, password)
 
 
 def verify(path, expected):
@@ -102,18 +90,14 @@ if __name__ == "__main__":
     sub = parser.add_subparsers(dest="command", required=True)
     user = sub.add_parser("user")
     user.add_argument("name")
-    user.add_argument("role", choices=["admin", "editor", "reviewer", "remove"])
+    user.add_argument("role", choices=[*ROLES, "remove"])
     for command in ("backup", "restore", "init"):
         sub.add_parser(command)
     args = parser.parse_args()
     if args.command == "init":
-        with (STATE / ".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            account("admin", "admin", initial=True)
+        account("admin", "admin", initial=True)
     elif args.command == "user":
-        with (STATE / ".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            account(args.name, args.role)
+        account(args.name, args.role)
     elif args.command == "backup":
         backup()
     else:

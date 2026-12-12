@@ -1,0 +1,409 @@
+"""Account-scoped design documents and immutable submissions. No developer-supplied code."""
+import hashlib
+import io
+import json
+import math
+import re
+import secrets
+
+from flask import Blueprint, abort, g, redirect, render_template, request, send_file, url_for
+from PIL import Image
+
+KINDS = {"clock": "时钟", "calendar": "周历", "pro": "插画日历"}
+STATUS = {"draft": "草稿", "shared": "已共享", "pending": "已提交", "adopted": "已采纳", "rejected": "已驳回"}
+SHAPES = set("rect ellipse line polygon star triangle heart diamond arrow arc ring cross tag bubble wave path".split())
+ELEMENTS = SHAPES | set("text field analog month week image video progress".split())
+MEDIA_LIMIT = 80 * 1024 * 1024
+LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
+    locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
+    points sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight""".split())
+
+
+def require(condition, message="请检查画板参数"):
+    if not condition:
+        raise ValueError(message)
+
+
+def number(value, lo, hi):
+    return type(value) in (int, float) and lo <= value <= hi and math.isfinite(value)
+
+
+def color(s):
+    return isinstance(s, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", s)
+
+
+def references(doc):
+    return {v for layer in doc["layers"] for v in (layer.get("asset"), layer.get("font"))
+            if v and re.fullmatch("[a-f0-9]{64}", v)}
+
+
+def validate(doc):
+    require(isinstance(doc, dict) and set(doc) <= {"schema", "width", "height", "dpi", "background",
+            "accent", "layers", "mode", "renderer", "locale", "grid"})
+    require(isinstance(doc.get("renderer",""),str) and len(doc.get("renderer",""))<=50)
+    require(all(type(doc[k]) is int for k in ("width","height","dpi")))
+    require(type(doc["schema"]) is int and doc["schema"] == 1 and color(doc["background"]) and color(doc["accent"]))
+    require(all(number(doc[k], 100, 8192) for k in ("width", "height")) and number(doc["dpi"], 72, 960))
+    require(doc["width"] * doc["height"] <= 20_000_000, "画板不能超过 2000 万像素")
+    require(doc.get("mode") in ("fit", "cover", "stretch", "adaptive"))
+    require(doc.get("locale") in ("zh-CN", "en-US", "zh-TW", "ja-JP", "ko-KR"))
+    require(isinstance(doc["layers"], list) and len(doc["layers"]) <= 160, "最多 160 个图层")
+    seen = set()
+    for layer in doc["layers"]:
+        require(isinstance(layer, dict) and set(layer) <= LAYER_KEYS)
+        require(layer["kind"] in ELEMENTS and re.fullmatch("[a-zA-Z0-9_-]{1,48}", layer["id"]))
+        require(layer["id"] not in seen, "重复的图层编号")
+        seen.add(layer["id"])
+        for key in ("x", "y", "w", "h", "rotation", "size", "spacing", "lines", "angle", "radius", "shadow",
+                    "strokeWidth", "weight", "opacity", "sides", "blur", "sweep", "start", "lineHeight", "weekStart"):
+            if key in layer:
+                require(number(layer[key], -16384, 16384))
+        require(all(number(layer[k], 1, 16384) for k in ("w", "h")) and
+                all(number(layer[k], -16384, 16384) for k in ("x", "y")))
+        for k, maximum in (("sides", 64), ("shadow", 80), ("blur", 64), ("size", 1200), ("opacity", 1)):
+            if k in layer:
+                require(number(layer[k], 0, maximum))
+        for key in ("fill", "gradient", "stroke", "accent"):
+            if key in layer:
+                require(color(layer[key]))
+        for k in ("name", "text", "field", "format", "font", "align", "anchorX", "anchorY", "asset", "fit"):
+            if k in layer:
+                require(isinstance(layer[k], str) and len(layer[k]) <= (2000 if k == "text" else 200))
+        for k in ("hidden","locked","flipX","flipY","italic","seconds"):
+            if k in layer:
+                require(type(layer[k]) is bool)
+        if "asset" in layer:
+            require(re.fullmatch("[a-f0-9]{64}", layer["asset"]))
+        if layer.get("font"):
+            require(layer["font"] in ("sans-serif", "serif", "monospace", "Arial", "Georgia", "Verdana",
+                    "Courier New", "Microsoft YaHei", "SimSun", "KaiTi") or re.fullmatch("[a-f0-9]{64}", layer["font"]))
+        for prop, options in {"align":("left","center","right"), "fit":("cover","contain","stretch"),
+            "anchorX":("start","end","center","stretch"),"anchorY":("start","end","center","stretch")}.items():
+            require(prop not in layer or layer[prop] in options)
+        if "points" in layer:
+            require(isinstance(layer["points"], list) and len(layer["points"]) <= 2000
+                    and all(isinstance(p, list) and len(p) == 2 and all(number(x, -2, 2) for x in p)
+                            for p in layer["points"]))
+    require(sum(row["kind"] == "video" for row in doc["layers"]) <= 3, "最多三个视频图层")
+    require(len(json.dumps(doc, ensure_ascii=False).encode()) <= 512 * 1024, "画板描述超过 512 KiB")
+
+
+def publish_design(db, number, manifest):
+    submission = db.execute("SELECT * FROM submissions WHERE draft=?", (number,)).fetchone()
+    if not submission:
+        return
+    for digest in references(json.loads(submission["document"])):
+        blob = db.execute("SELECT content FROM media WHERE project=? AND digest=?",
+                          (submission["project"], digest)).fetchone()
+        require(blob and hashlib.sha256(blob[0]).hexdigest() == digest, "素材已损坏")
+        db.execute("INSERT OR IGNORE INTO assets VALUES (?,?)", (digest, blob[0]))
+    db.execute("INSERT INTO design_releases VALUES (?,?,?)",
+               (manifest["id"], manifest["version"], submission["document"]))
+
+
+def native_manifest(project, doc, version, media):
+    clock = project["kind"] == "clock"
+    prefix = "remote.clock." if clock else "remote.calendar."
+    m = dict(id=prefix+"studio."+project["id"], title=project["title"], version=version,
+             author=project["author"], schemaVersion=1)
+    paper, accent = "#FF"+doc["background"][1:], "#FF"+doc["accent"][1:]
+    files = {}
+    if project["kind"] == "pro":
+        m.update(renderer=doc.get("renderer", "illustration.v1"), schemaVersion=3,
+                 surfaces=dict(backdrop=paper, chrome=accent), defaults=dict(interactive=True))
+        if m["renderer"] in ("illustration.v1", "photo.v1"):
+            first = next((l for l in doc["layers"] if l["kind"] == "image" and not l.get("hidden")), None)
+            if first:
+                m.update(imageAsset=True)
+                files["image"] = media[first["asset"]]["content"]
+                m["defaults"]["fill"] = {"contain":"fit","stretch":"stretch"}.get(first.get("fit"),"crop")
+        fonts = [d for d in media if media[d]["mime"].startswith("font/")]
+        if fonts:
+            m["fonts"] = []
+            for digest in sorted(fonts):
+                slot = "face-" + digest[:16]
+                m["fonts"].append(dict(id=slot, title=media[digest]["label"][:38]))
+                files["font."+slot] = media[digest]["content"]
+            m["defaults"]["font"] = m["fonts"][0]["id"]
+    elif clock:
+        m.update(renderer=doc.get("renderer", "ultimate.orbit"), options=dict(background=paper, accent=accent))
+    else:
+        m.update(renderer=doc.get("renderer", "calendar.agenda"),
+                 options=dict(backgroundStart=paper, backgroundEnd=paper, accent=accent))
+    return m, files
+
+
+def register_workshop(app, paths, connect, services, inspect_files, audit, check_version):
+    studio = Blueprint("studio", __name__, url_prefix="/studio")
+
+    @studio.errorhandler(ValueError)
+    def invalid(exc):
+        return {"error": str(exc)}, 400
+
+    @studio.errorhandler(KeyError)
+    @studio.errorhandler(TypeError)
+    @studio.errorhandler(OverflowError)
+    @studio.errorhandler(RecursionError)
+    def incomplete(_):
+        return {"error": "缺少必需字段或参数格式错误"}, 400
+
+    def names():
+        return {u["uid"]: k for k, u in g.users.items() if "uid" in u}
+
+    def access(db, key, owner=False, write=False):
+        if g.role not in ("developer", "admin"):
+            abort(403)
+        row = db.execute("""SELECT p.*, d.state, d.note, c.editing, (SELECT revision FROM submissions WHERE draft=p.latest) submitted,
+            EXISTS(SELECT 1 FROM collaborators x WHERE x.project=p.id) shared
+            FROM projects p LEFT JOIN drafts d ON p.latest=d.number
+            LEFT JOIN collaborators c ON c.project=p.id AND c.member=? WHERE p.id=?""", (g.uid, key)).fetchone()
+        if not row or (row["owner"] != g.uid and (owner or row["editing"] is None)):
+            abort(404)
+        result = dict(row)
+        result["mine"] = row["owner"] == g.uid
+        result["author"] = names().get(row["owner"], "已注销")
+        result["editable"] = (result["mine"] or bool(row["editing"])) and row["state"] not in ("pending","approved")
+        if write and not result["editable"]:
+            abort(403)
+        return result
+
+    def revision(row):
+        if str(row["rev"]) != request.form.get("rev"):
+            abort(409, "已被其他人修改")
+
+    def title():
+        s = request.form["title"].strip()
+        require(0 < len(s) <= 40 and all(x.isprintable() for x in s), "标题需为 1–40 个可见字符")
+        return s
+
+    @studio.get("")
+    def library():
+        if g.role not in ("admin", "developer"):
+            abort(403)
+        entries = []
+        for product, path in paths.items():
+            if request.args.get("product") not in ("", None, product):
+                continue
+            with connect(path) as db:
+                for key, in db.execute("""SELECT id FROM projects WHERE owner=? OR id IN
+                    (SELECT project FROM collaborators WHERE member=?)""", (g.uid,g.uid)):
+                    row = access(db, key)
+                    row.pop("body")
+                    row.update(product=product, status={"approved":"adopted", "published":"adopted",
+                               "rejected":"rejected", "pending":"pending"}.get(row["state"],"draft"))
+                    if row["submitted"] and row["rev"] > row["submitted"] + 1:
+                        row["status"] = "draft"
+                    entries.append(row)
+        entries.sort(key=lambda r:r["updated"], reverse=True)
+        return render_template("library.html", entries=entries, kinds=KINDS, statuses=STATUS)
+
+    @studio.post("/new")
+    def new():
+        if g.role not in ("developer", "admin"):
+            abort(403)
+        kind, key = request.form["kind"], secrets.token_hex(12)
+        require(kind in KINDS)
+        product = "calendarmods" if kind == "pro" else "clockmods"
+        with connect(paths[product], True) as db:
+            db.execute("INSERT INTO projects(id,owner,kind,title,body) VALUES(?,?,?,?,?)",
+                       (key, g.uid, kind, title(), b"{}"))
+        return redirect(url_for("studio.board", product=product, key=key))
+
+    def library_files(db, key):
+        return {r["digest"]:dict(r) for r in db.execute(
+            "SELECT label,mime,digest,length(content) size FROM media WHERE project=? ORDER BY rowid", (key,))}
+
+    @studio.get("/<product>/<key>")
+    def board(product, key):
+        with connect(paths[product]) as db:
+            p = access(db, key)
+            users = names()
+            shares = {users[uid]:bool(edit) for uid, edit in db.execute(
+                "SELECT member,editing FROM collaborators WHERE project=?", (key,)) if uid in users}
+            data = dict(title=p["title"], key=key, kind=p["kind"], product=product, rev=p["rev"],
+                        canEdit=p["editable"], owner=p["mine"], doc=json.loads(p["body"]),
+                        files=library_files(db, key), shares=shares, status=p["state"], note=p["note"],
+                        base=url_for("studio.board",product=product,key=key))
+            return render_template("board.html", config=data)
+
+    @studio.get("/<product>/<key>/thumbnail")
+    def thumbnail(product, key):
+        with connect(paths[product]) as db:
+            p = access(db,key)
+            return {"doc":json.loads(p["body"])}
+
+    @studio.get("/<product>/<key>/revision")
+    def rev(product, key):
+        with connect(paths[product]) as db:
+            p = access(db,key)
+            return {"rev":p["rev"],"editable":p["editable"],"state":p["state"]}
+
+    @studio.post("/<product>/<key>/save")
+    def save(product,key):
+        doc = services[product].encode(json.loads(request.form["document"]))
+        validate(json.loads(doc))
+        with connect(paths[product], True) as db:
+            p = access(db,key,write=True)
+            revision(p)
+            meta = library_files(db,key)
+            parsed = json.loads(doc)
+            m,_ = native_manifest(p, {**parsed,"layers":[]}, 1, {})
+            services[product].validate(m)
+            prior = db.execute("SELECT renderer FROM themes WHERE id=?", (m["id"],)).fetchone()
+            require(not prior or prior[0]==m["renderer"], "已上架的作品需保留原生模板，可创建副本更换")
+            require(references(parsed) <= meta.keys(), "请先上传素材")
+            for layer in parsed["layers"]:
+                if layer["kind"] in ("image", "video") or "asset" in layer:
+                    require(layer["kind"] in ("image","video") and
+                            meta[layer["asset"]]["mime"].startswith(layer["kind"]+"/"), "素材类型错误")
+                if layer.get("font") in meta:
+                    require(meta[layer["font"]]["mime"].startswith("font/"), "字体类型错误")
+            db.execute("""UPDATE projects SET title=?,body=?,rev=rev+1,updated=CURRENT_TIMESTAMP
+                       WHERE id=?""", (title(),doc,key))
+            return {"rev":p["rev"]+1}
+
+    @studio.post("/<product>/<key>/share")
+    def share(product,key):
+        name, mode = request.form["username"].strip(), request.form["mode"]
+        with connect(paths[product], True) as db:
+            access(db,key,owner=True)
+            u = g.users.get(name)
+            require(u and u["uid"] != g.uid and mode in ("view","edit","delete"), "请填写其他开发者的账号")
+            if mode == "delete":
+                db.execute("DELETE FROM collaborators WHERE project=? AND member=?", (key,u["uid"]))
+            else:
+                require(u["role"] == "developer" and not u.get("disabled"), "需要有效的开发者账号")
+                db.execute("INSERT OR REPLACE INTO collaborators VALUES(?,?,?)", (key,u["uid"],int(mode=="edit")))
+            return {"name":name, "mode":mode}
+
+    @studio.post("/<product>/<key>/copy")
+    def duplicate(product,key):
+        new_key = secrets.token_hex(12)
+        with connect(paths[product], True) as db:
+            p = access(db,key)
+            if not p["mine"] and not p["editing"]:
+                abort(403)
+            db.execute("INSERT INTO projects(id,owner,kind,title,body) VALUES(?,?,?,?,?)",
+                       (new_key,g.uid,p["kind"],p["title"][:36]+" 副本",p["body"]))
+            db.execute("INSERT INTO media SELECT ?,digest,mime,label,content FROM media WHERE project=?", (new_key,key))
+        return redirect(url_for("studio.board",product=product,key=new_key))
+
+    @studio.post("/<product>/<key>/delete")
+    def delete(product,key):
+        with connect(paths[product],True) as db:
+            p = access(db,key,owner=True)
+            revision(p)
+            require(not p["latest"],"已提交的作品须保留审核记录")
+            db.execute("DELETE FROM projects WHERE id=?", (key,))
+        return redirect(url_for("studio.library"))
+
+
+    @studio.post("/<product>/<key>/upload")
+    def upload(product, key):
+        with connect(paths[product]) as db:
+            access(db, key, write=True)
+        file = request.files["file"]
+        data = file.read(24 * 1024 * 1024 + 1)
+        require(0 < len(data) <= 24 * 1024 * 1024, "文件为空或超过 24 MiB")
+        if data[:4] in (b"OTTO", b"\x00\x01\x00\x00"):
+            require(len(data) <= 16 * 1024 * 1024, "字体上限为 16 MiB")
+            inspect_files({"font.face":data})
+            mime = "font/otf" if data[:4] == b"OTTO" else "font/ttf"
+        elif data[4:8] == b"ftyp" and data[8:12] in (b"isom", b"mp41", b"mp42", b"iso2", b"avc1"):
+            mime = "video/mp4"
+        elif data.startswith(b"\x1aE\xdf\xa3") and b"webm" in data[:256]:
+            mime = "video/webm"
+        else:
+            require(len(data) <= 8 * 1024 * 1024, "图片上限为 8 MiB")
+            inspect_files({"image":data})
+            with Image.open(io.BytesIO(data)) as img:
+                mime = img.get_format_mimetype()
+        digest = hashlib.sha256(data).hexdigest()
+        label = "".join(c for c in file.filename if c.isprintable()).strip()[:80] or "素材"
+        with connect(paths[product], True) as db:
+            access(db, key, write=True)
+            files = library_files(db, key)
+            if digest not in files:
+                require(len(files) < 80 and sum(v["size"] for v in files.values()) + len(data) <= MEDIA_LIMIT,
+                        "每个项目最多 80 个素材，共 80 MiB")
+                db.execute("INSERT INTO media VALUES (?,?,?,?,?)", (key,digest,mime,label,data))
+            return library_files(db, key)[digest]
+
+    def media_response(db, key, digest):
+        row = db.execute("SELECT mime,content FROM media WHERE project=? AND digest=?", (key,digest)).fetchone()
+        if not row:
+            abort(404)
+        return send_file(io.BytesIO(row["content"]), mimetype=row["mime"], conditional=True)
+
+    @studio.post("/<product>/<key>/remove-media")
+    def remove_media(product,key):
+        digest = request.form["digest"]
+        with connect(paths[product],True) as db:
+            p = access(db,key,owner=True,write=True)
+            revision(p)
+            live = json.loads(p["body"])
+            if live.get("layers"):
+                require(digest not in references(live), "画板正在使用此素材")
+            for doc, in db.execute("SELECT document FROM submissions WHERE project=?", (key,)):
+                require(digest not in json.loads(doc)["resources"], "历史提交引用了此素材")
+            db.execute("DELETE FROM media WHERE project=? AND digest=?", (key,digest))
+            db.execute("UPDATE projects SET rev=rev+1,updated=CURRENT_TIMESTAMP WHERE id=?", (key,))
+            return {"rev":p["rev"]+1}
+
+    @studio.get("/<product>/<key>/media/<digest>")
+    def media(product, key, digest):
+        with connect(paths[product]) as db:
+            access(db, key)
+            return media_response(db, key, digest)
+
+    @studio.post("/<product>/<key>/submit")
+    def submit(product, key):
+        service = services[product]
+        with connect(paths[product], True) as db:
+            p = access(db, key, owner=True, write=True)
+            revision(p)
+            doc = json.loads(p["body"])
+            require(doc.get("layers"), "请先保存包含图层的设计")
+            validate(doc)
+            meta = library_files(db,key)
+            doc["resources"] = {d:{"mime":meta[d]["mime"], "size":meta[d]["size"]} for d in references(doc)}
+            blobs = {d:db.execute("SELECT * FROM media WHERE project=? AND digest=?", (key,d)).fetchone()
+                     for d in doc["resources"]}
+            m, files = native_manifest(p, doc, 1, blobs)
+            current = db.execute("SELECT version FROM themes WHERE id=?", (m["id"],)).fetchone()
+            if current:
+                m["version"] = current[0]+1
+            check_version(db, m)
+            service.inspect_package(m, files)
+            inspect_files(files)
+            number = db.execute("INSERT INTO drafts(manifest,actor,state) VALUES(?,?,'pending')",
+                                (service.encode(m),g.user)).lastrowid
+            db.executemany("INSERT INTO draft_files VALUES(?,?,?)", [(number,k,v) for k,v in files.items()])
+            db.execute("INSERT INTO submissions VALUES(?,?,?,?)", (number,key,p["rev"],service.encode(doc)))
+            db.execute("UPDATE projects SET latest=?,rev=rev+1,updated=CURRENT_TIMESTAMP WHERE id=?", (number,key))
+            audit(db,"submit",m["id"],m["version"])
+            return {"draft":number}
+
+    @studio.get("/<product>/review/<int:number>")
+    @studio.get("/<product>/review/<int:number>/media/<digest>")
+    def review(product, number, digest=None):
+        if g.role not in ("admin","operator","reviewer"):
+            abort(403)
+        with connect(paths[product]) as db:
+            r = db.execute("""SELECT s.*,d.manifest,p.kind FROM submissions s JOIN drafts d ON d.number=s.draft
+                             JOIN projects p ON p.id=s.project WHERE draft=?""", (number,)).fetchone()
+            if not r:
+                abort(404)
+            doc = json.loads(r["document"])
+            if digest:
+                if digest not in doc["resources"]:
+                    abort(404)
+                return media_response(db, r["project"], digest)
+            meta = library_files(db,r["project"])
+            data = dict(title=json.loads(r["manifest"])["title"],kind=r["kind"],product=product,
+                        rev=r["revision"],canEdit=False,owner=False,review=number,doc=doc,
+                        files={d:meta[d] for d in doc["resources"]},shares={},
+                        base=url_for("studio.review",product=product,number=number))
+            return render_template("board.html",config=data)
+
+    app.register_blueprint(studio)

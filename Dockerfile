@@ -5,7 +5,7 @@ COPY --chown=10001:10001 requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && mkdir -p /data/clock /data/calendar /data/ops && chown -R 10001:10001 /data
 COPY --chown=10001:10001 vendor/clockmods/contract.py vendor/clockmods/schema.sql vendor/clockmods/service.py vendor/clockmods/
 COPY --chown=10001:10001 vendor/calendarmods/contract.py vendor/calendarmods/schema.sql vendor/calendarmods/service.py vendor/calendarmods/
-COPY --chown=10001:10001 console_app.py manage.py ops.sql ./
+COPY --chown=10001:10001 console_app.py manage.py accounts.py workshop.py ops.sql studio.sql ./
 COPY --chown=10001:10001 templates/ templates/
 COPY --chown=10001:10001 static/ static/
 USER 10001:10001

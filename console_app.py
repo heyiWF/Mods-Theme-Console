@@ -19,6 +19,9 @@ from fontTools.ttLib import TTFont
 from PIL import Image
 from werkzeug.security import check_password_hash
 
+from accounts import ROLES, change, locked_users, upgrade_users
+from workshop import register_workshop, publish_design
+
 from vendor.clockmods import service as clock
 from vendor.calendarmods import service as calendar
 
@@ -81,7 +84,7 @@ def record(row, product, state):
 
 
 def list_records(db, product):
-    drafts = db.execute("""SELECT * FROM drafts WHERE state NOT IN ('published','discarded')""")
+    drafts = db.execute("""SELECT * FROM drafts WHERE state NOT IN ('published','discarded') AND NOT (state='rejected' AND number IN (SELECT draft FROM submissions))""")
     result = [record(row, product, row["state"]) for row in drafts]
     live = db.execute("""SELECT r.manifest,t.listed,r.published_at AS updated, 0 AS number,
                          '' AS note,r.version AS token FROM themes t JOIN releases r
@@ -125,11 +128,15 @@ def check_version(db, m):
 def save(db, service):
     m = read_json(request.form["manifest"])
     slots = service.validate(m)
+    if m['id'].startswith(('remote.clock.studio.', 'remote.calendar.studio.')):
+        raise ValueError('画板作品须由开发者从主题库提交新版本')
     check_version(db, m)
     number = int(request.form.get("number", 0))
     previous = {}
     if number:
         row = draft(db, number, request.form["token"])
+        if db.execute("SELECT 1 FROM submissions WHERE draft=?", (number,)).fetchone():
+            abort(403)
         if row["state"] not in {"draft", "rejected"}:
             raise ValueError("只有草稿或已驳回版本允许编辑")
         previous = staged_files(db, number)
@@ -168,6 +175,8 @@ def moderate(db, service, number, action, token, note):
     allowed, target, role = TRANSITIONS[action]
     require_role(role)
     row = draft(db, number, token)
+    if action in ("submit", "discard") and db.execute("SELECT 1 FROM submissions WHERE draft=?", (number,)).fetchone():
+        abort(403)
     if row["state"] not in allowed:
         raise ValueError("流程状态已变化，请刷新后重试")
     if action == "reject" and not note:
@@ -177,6 +186,7 @@ def moderate(db, service, number, action, token, note):
         check_version(db, m)
     if action == "publish":
         service.publish(db, m, staged_files(db, number))
+        publish_design(db, number, m)
     if action in {"discard", "publish"}:
         db.execute("DELETE FROM draft_files WHERE number=?", (number,))
     db.execute("""UPDATE drafts SET state=?,note=?,token=token+1,updated=CURRENT_TIMESTAMP
@@ -185,15 +195,16 @@ def moderate(db, service, number, action, token, note):
 
 
 def require_role(role):
-    if g.role not in (role, "admin"):
+    if g.role not in (role, "admin", "operator"):
         abort(403)
 
 
 def create_app(state, paths, secure=False):
     state = Path(state)
+    upgrade_users(state)
     app = Flask(__name__)
     app.json.ensure_ascii = False
-    app.config.update(SECRET_KEY=(state / "secret").read_bytes(), MAX_CONTENT_LENGTH=42 * 1024 * 1024,
+    app.config.update(SECRET_KEY=(state / "secret").read_bytes(), MAX_FORM_MEMORY_SIZE=1024 * 1024, MAX_CONTENT_LENGTH=42 * 1024 * 1024,
                       SESSION_COOKIE_NAME="mods_ops", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_SECURE=secure,
                       PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
@@ -201,6 +212,7 @@ def create_app(state, paths, secure=False):
         service.initialize(paths[product])
         with closing(sqlite3.connect(paths[product])) as db:
             db.executescript((ROOT / "ops.sql").read_text(encoding="utf8"))
+            db.executescript((ROOT / "studio.sql").read_text(encoding="utf8"))
     attempts = defaultdict(list)
     lock = threading.Lock()
 
@@ -216,10 +228,14 @@ def create_app(state, paths, secure=False):
         users = json.loads((state / "users.json").read_text(encoding="utf8"))
         g.user = session.get("user")
         identity = users.get(g.user)
-        g.role = identity["role"] if identity and session.get("stamp") == identity["stamp"] else None
+        g.role = identity["role"] if identity and not identity.get("disabled") and session.get("stamp") == identity["stamp"] else None
         g.users = users
         if request.endpoint != "login" and not g.role:
             return redirect(url_for("login"))
+        g.uid = identity.get("uid") if identity else None
+        if g.role == "developer" and request.endpoint not in ("home", "login", "logout", "profile") \
+                and request.blueprint != "studio":
+            abort(403)
         product = (request.view_args or {}).get("product")
         if product and product not in SERVICES:
             abort(404)
@@ -236,7 +252,7 @@ def create_app(state, paths, secure=False):
     @app.context_processor
     def globals_for_pages():
         return dict(names=NAMES, states=STATES, actions=ACTIONS,
-                    can_edit=g.role in ("admin", "editor"), can_review=g.role in ("admin", "reviewer"))
+                    can_edit=g.role in ("admin", "operator", "editor"), can_review=g.role in ("admin", "operator", "reviewer"), roles=ROLES)
 
     @app.get("/health")
     def health():
@@ -257,7 +273,7 @@ def create_app(state, paths, secure=False):
                     abort(429)
                 attempts[remote].append(now)
             user = g.users.get(name)
-            if user and check_password_hash(user["hash"], request.form["password"]):
+            if user and not user.get("disabled") and check_password_hash(user["hash"], request.form["password"]):
                 session.clear()
                 session.update(user=name, stamp=user["stamp"], csrf=secrets.token_urlsafe(32))
                 session.permanent = True
@@ -274,6 +290,8 @@ def create_app(state, paths, secure=False):
 
     @app.get("/")
     def home():
+        if g.role == "developer":
+            return redirect(url_for("studio.library"))
         rows, revisions = [], {}
         for product, path in paths.items():
             with connect(path) as db:
@@ -313,6 +331,8 @@ def create_app(state, paths, secure=False):
         with connect(paths[product]) as db:
             if number:
                 row = draft(db, number)
+                if db.execute("SELECT 1 FROM submissions WHERE draft=?", (number,)).fetchone():
+                    abort(403)
                 if row["state"] not in ("draft", "rejected"):
                     abort(409)
                 token, m = row["token"], read_json(row["manifest"])
@@ -345,7 +365,8 @@ def create_app(state, paths, secure=False):
                      for key, data in files.items()}
             previous = db.execute("SELECT manifest FROM releases WHERE id=? ORDER BY version DESC LIMIT 1",
                                   (m["id"],)).fetchone()
-            return render_template("detail.html", product=product, theme=m, row=row, slots=slots,
+            design = db.execute("SELECT 1 FROM submissions WHERE draft=?", (number,)).fetchone()
+            return render_template("detail.html", product=product, theme=m, row=row, slots=slots, design=bool(design),
                                    previous=read_json(previous[0]) if previous else None)
 
     @app.get("/<product>/draft/<int:number>/image")
@@ -373,7 +394,9 @@ def create_app(state, paths, secure=False):
             records = db.execute("SELECT * FROM releases WHERE id=? ORDER BY version DESC", (key,)).fetchall()
             if not records:
                 abort(404)
-            return render_template("history.html", product=product, key=key,
+            boards = dict(db.execute("""SELECT r.version,s.draft FROM releases r JOIN drafts d ON d.manifest=r.manifest
+                                      JOIN submissions s ON s.draft=d.number WHERE r.id=? AND d.state='published'""", (key,)))
+            return render_template("history.html", product=product, key=key, boards=boards,
                                    versions=[(read_json(r["manifest"]), r["published_at"], read_json(r["assets"])) for r in records])
 
     @app.post("/<product>/visibility/<key>/<action>")
@@ -392,6 +415,64 @@ def create_app(state, paths, secure=False):
         except ValueError as exc:
             flash(str(exc), "error")
         return redirect(url_for("home"))
+    @app.route("/users", methods=["GET", "POST"])
+    def users():
+        if g.role != "admin":
+            abort(403)
+        if request.method == "POST":
+            action, name = request.form["action"], request.form["username"].strip()
+            if action not in {"create", "edit", "remove"}:
+                abort(400)
+            try:
+                with locked_users(state) as records:
+                    if records.get(g.user, {}).get("stamp") != session["stamp"]:
+                        abort(403)
+                    if name == g.user:
+                        raise ValueError("请从个人设置修改自己的信息")
+                    change(records, name, request.form.get("role"), request.form.get("password"),
+                           display=request.form.get("display", "").strip(), action=action,
+                           disabled=request.form.get("disabled") == "on", stamp=request.form.get("stamp"))
+                flash("账号已更新")
+            except ValueError as exc:
+                flash(str(exc), "error")
+            return redirect(url_for("users"))
+        return render_template("users.html")
+
+    @app.route("/profile", methods=["GET", "POST"])
+    def profile():
+        if request.method == "POST":
+            try:
+                with locked_users(state) as records:
+                    entry = records.get(g.user)
+                    if not entry or not check_password_hash(entry["hash"], request.form["current"]):
+                        raise ValueError("原密码不正确")
+                    if not request.form["password"]:
+                        raise ValueError("请输入新密码")
+                    change(records, g.user, g.role, request.form["password"], action="edit",
+                           stamp=session["stamp"], display=request.form["display"].strip())
+                    stamp = records[g.user]["stamp"]
+                session.update(stamp=stamp, csrf=secrets.token_urlsafe(32))
+                flash("已保存，其他会话已退出")
+            except ValueError as exc:
+                flash(str(exc), "error")
+            return redirect(url_for("profile"))
+        return render_template("profile.html")
+
+    @app.get("/stats")
+    def statistics():
+        if g.role not in ("admin", "operator"):
+            abort(403)
+        totals = []
+        for product, path in paths.items():
+            with connect(path) as db:
+                counts = Counter(r["state"] for r in list_records(db, product))
+                activity = dict(db.execute("SELECT action,count(*) FROM moderation GROUP BY action"))
+                days = list(db.execute("""SELECT date(created) day,count(*) total FROM moderation
+                                       WHERE created>=date('now','-29 days') GROUP BY day ORDER BY day DESC"""))
+                totals.append((product, counts, activity, days))
+        return render_template("statistics.html", totals=totals)
+
+    register_workshop(app, paths, connect, SERVICES, inspect_files, audit, check_version)
     return app
 
 

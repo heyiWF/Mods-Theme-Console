@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{config.title}} · Mods Studio</title><meta name="csrf" content="{{session.csrf}}">
+<link rel="stylesheet" href="/static/studio.css"><script type="module" src="/static/board.js"></script>
+<script type="application/json" id="config">{{config|tojson}}</script></head>
+<body>
+<header>
+<a id="back" href="{{'/'+config.product+'/draft/'+config.review|string if config.review else '/studio'}}" title="返回"><b>Ｍ</b> ‹ {{'审核' if config.review else '主题库'}}</a>
+<span class="sep"></span><input id="title" aria-label="主题名称" value="{{config.title}}" maxlength="40" {{'readonly' if not config.canEdit}}>
+<span id="state" role="status">{{'准备中' if config.canEdit else '只读'}}</span>
+<div class="flex"></div>
+{% if config.canEdit %}<button id="undo" title="撤销 Ctrl Z">↶</button><button id="redo" title="重做 Ctrl Shift Z">↷</button>
+<button id="save">保存</button>{% endif %}
+<button id="help" title="快捷键与格式">?</button><button id="export">导出</button>
+<button id="preview">▷ 预览</button>
+{% if config.owner %}<button id="share">共享</button>{% if config.canEdit %}<button id="submit" class="primary">提交审核</button>{% endif %}{% endif %}
+</header>
+<aside id="left"><nav><button data-tab="insert">组件</button><button data-tab="layers">图层</button><button data-tab="media">素材</button></nav>
+<div id="insert"><input type="search" placeholder="搜索形状、字段…" id="search"><div id="palette"></div></div>
+<div id="layers" hidden></div><div id="media" hidden>
+{% if config.canEdit %}<button id="upload" class="secondary">＋ 上传素材</button><input type="file" id="files" hidden multiple accept=".png,.jpg,.jpeg,.webp,.ttf,.otf,.mp4,.webm">
+<p>可拖入图片、视频或字体。单个项目最多 80 MiB。仅提交画板引用的素材，请确认已获授权。</p>{% endif %}<div id="assets"></div></div></aside>
+<main><div class="tools">
+<div id="tools">{% if config.canEdit %}<button id="select" title="选择 V">↖</button><button id="pen" title="自由绘制 P">✎</button>{% endif %}<button id="pan" title="平移 H">✥</button></div>
+<select id="device" aria-label="设备预览"></select><button id="rotate" title="旋转屏幕">⟳</button>
+<input type="datetime-local" step="1" min="1901-01-01T00:00" max="2099-12-31T23:59" id="time" aria-label="模拟时间"><button id="now">实时</button></div>
+<div id="stage"><div id="sheet"><div id="caption"></div><canvas id="canvas"></canvas><canvas id="overlay"></canvas></div></div>
+<footer><label><input type="checkbox" id="snap" checked> 吸附</label><label><input type="checkbox" id="grid"> 网格</label>
+<div class="flex"></div><button id="out">−</button><button id="zoom" title="100% 像素">100%</button><button id="in">＋</button><button id="fit">适应</button></footer>
+</main>
+<aside id="right"><nav><button id="props">设计</button><button id="page">画板</button><button id="simulation">设备</button></nav><div id="inspector"></div></aside>
+<div id="toast" role="alert" hidden></div>
+<dialog id="modal"><form method="dialog"><button class="close" aria-label="关闭">×</button></form><h2 id="heading"></h2><div id="content"></div></dialog>
+</body></html>

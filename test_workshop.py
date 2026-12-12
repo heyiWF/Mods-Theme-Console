@@ -1,0 +1,136 @@
+import io
+import json
+import unittest
+
+from PIL import Image
+from accounts import locked_users
+from console_app import connect
+import test_console
+
+
+class WorkshopTest(unittest.TestCase):
+    post = test_console.ConsoleTest.post
+    login = test_console.ConsoleTest.login
+    transition = test_console.ConsoleTest.transition
+
+    def setUp(self):
+        test_console.ConsoleTest.setUp(self)
+        with locked_users(self.root) as users:
+            for name in ("alice", "other", "operator"):
+                role = "operator" if name == "operator" else "developer"
+                users[name] = dict(role=role, hash=users["admin"]["hash"], stamp=name, uid=name+"-id")
+        self.login("alice")
+        self.doc = dict(schema=1,width=1080,height=2400,dpi=420,mode="adaptive",locale="zh-CN",
+                        background="#122133",accent="#fefefe",
+                        layers=[dict(id="a",kind="field",format="HH:mm {宜}",x=10,y=30,w=120,h=65)])
+        self.path = self.post("/studio/new", kind="clock",title="时间").location
+
+    def save(self, rev, **changes):
+        return self.post(self.path+"/save", title="随风", rev=str(rev),document=json.dumps(dict(self.doc,**changes)))
+
+    def test_admin_changes_invalidate_sessions_and_do_not_recycle_ownership(self):
+        self.assertEqual(self.client.get("/users").status_code, 403)
+        self.assertEqual(self.client.get("/audit").status_code, 403)
+        self.assertEqual(self.client.get("/stats").status_code, 403)
+        self.assertEqual(self.post("/clockmods/save",manifest="{}").status_code,403)
+        alice = self.client
+        self.client = self.app.test_client()
+        self.login("admin")
+        self.assertEqual(self.client.get("/users").status_code,200)
+        self.assertEqual(self.client.get("/profile").status_code,200)
+        self.post("/users",action="edit",username="alice",role="developer",stamp="alice",disabled="on")
+        self.assertEqual(alice.get(self.path).status_code,302)
+        with locked_users(self.root) as users:
+            stamp = users["alice"]["stamp"]
+            self.assertTrue(users["alice"]["disabled"])
+        self.post("/users",action="remove",username="alice",stamp="alice")
+        with locked_users(self.root) as users:
+            self.assertIn("alice",users)
+        self.post("/users",action="remove",username="alice",stamp=stamp)
+        self.post("/users",action="create",username="alice",role="developer",password="test password")
+        self.login("alice")
+        self.assertEqual(self.client.get(self.path).status_code,404)
+
+    def test_collaboration_and_conflicts(self):
+        self.assertEqual(self.save(1).json["rev"],2)
+        self.login("other")
+        self.assertEqual(self.client.get(self.path).status_code,404)
+        self.login("alice")
+        self.post(self.path+"/share",username="other",mode="view")
+        self.login("other")
+        self.assertEqual(self.client.get(self.path).status_code,200)
+        self.assertEqual(self.save(2).status_code,403)
+        self.assertEqual(self.post(self.path+"/copy").status_code,403)
+        self.login("alice")
+        self.post(self.path+"/share",username="other",mode="edit")
+        self.login("other")
+        self.assertEqual(self.save(2).json["rev"],3)
+        self.assertEqual(self.post(self.path+"/submit",rev="3").status_code,404)
+        copy=self.post(self.path+"/copy").location
+        self.login("alice")
+        self.assertEqual(self.save(2).status_code,409)
+        self.post(self.path+"/share",username="other",mode="delete")
+        self.login("other")
+        self.assertEqual(self.client.get(self.path+"/thumbnail").status_code,404)
+        self.assertEqual(self.client.get(copy).status_code,200)
+        self.assertEqual(self.post(copy+"/delete",rev="1").status_code,302)
+
+    def test_validation_and_review(self):
+        self.assertEqual(self.save(1,width=99999).status_code,400)
+        self.assertEqual(self.save(1,renderer="photo.v1").status_code,400)
+        self.assertEqual(self.save(1,layers=self.doc["layers"]*2).status_code,400)
+        self.assertEqual(self.save(1,script="x").status_code,400)
+        self.assertEqual(self.save(1).status_code,200)
+        self.assertEqual(self.post(self.path+"/submit",rev="2").json["draft"],1)
+        self.assertEqual(self.save(3).status_code,403)
+        self.assertEqual(self.client.get("/studio/clockmods/review/1").status_code,403)
+        self.assertEqual(self.transition("/clockmods/draft/1","approve",1).status_code,403)
+        self.login("operator")
+        self.assertEqual(self.client.get("/stats").status_code,200)
+        self.assertEqual(self.client.get("/users").status_code,403)
+        self.assertEqual(self.client.get(self.path).status_code,403)
+        self.assertEqual(self.client.get("/studio/clockmods/review/1").status_code,200)
+        self.transition("/clockmods/draft/1","reject",1,note="调整配色")
+        self.assertEqual(self.client.get("/clockmods/edit?number=1").status_code,403)
+        self.login("alice")
+        self.assertIn("调整配色",self.client.get("/studio?tab=rejected").get_data(as_text=True))
+        self.assertEqual(self.save(3,accent="#aa0022").status_code,200)
+        self.assertEqual(self.post(self.path+"/submit",rev="4").json["draft"],2)
+        self.login("operator")
+        self.transition("/clockmods/draft/2","approve",1)
+        self.transition("/clockmods/draft/2","publish",2)
+        self.login("alice")
+        self.assertEqual(self.save(5).status_code,200)
+        self.assertEqual(self.post(self.path+"/submit",rev="6").json["draft"],3)
+        with connect(self.paths["clockmods"]) as db:
+            self.assertEqual(json.loads(db.execute("SELECT document FROM design_releases").fetchone()[0])["accent"],"#aa0022")
+            self.assertEqual(json.loads(db.execute("SELECT manifest FROM drafts WHERE number=3").fetchone()[0])["version"],2)
+
+    def test_private_and_unused_assets_never_published(self):
+        for kind in ("clock","calendar","pro"):
+            self.login("alice")
+            self.path = self.post("/studio/new", kind=kind, title="素材").location
+            product = self.path.split("/")[2]
+            def upload(color):
+                image = io.BytesIO()
+                Image.new("RGB",(32,32),color).save(image,format="PNG")
+                image.seek(0)
+                return self.post(self.path+"/upload",file=(image,"demo.png")).json["digest"]
+            digest = upload("black")
+            unused = upload("blue")
+            layer=dict(id="i",kind="image",asset=digest,x=0,y=0,w=100,h=100)
+            self.assertEqual(self.save(1,layers=[layer]).status_code,200)
+            number = self.post(self.path+"/submit",rev="2").json["draft"]
+            self.login("operator")
+            path=f"/{product}/draft/{number}"
+            preview=f"/studio/{product}/review/{number}/media/"
+            self.assertEqual(self.client.get(preview+unused).status_code,404)
+            self.assertEqual(self.client.get(preview+digest).status_code,200)
+            self.transition(path,"approve",1)
+            with connect(self.paths[product]) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM design_releases").fetchone()[0],number-1)
+            self.transition(path,"publish",2)
+            with connect(self.paths[product]) as db:
+                self.assertEqual([row[0] for row in db.execute("SELECT sha256 FROM assets")],[digest])
+                key=db.execute("SELECT id FROM themes").fetchone()[0]
+            self.assertIn("查看画板快照",self.client.get(f"/{product}/history/{key}").get_data(as_text=True))

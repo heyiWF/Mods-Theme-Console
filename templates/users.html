@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block title %}用户管理{% endblock %}{% block body %}
+{% macro fields(name='',u={}) %}
+<form class="staff" method="post">{{csrf()}}
+<input type="hidden" name="action" value="{{'edit' if name else 'create'}}"><input type="hidden" name="stamp" value="{{u.stamp}}">
+<label>登录账号<input required name="username" value="{{name}}" minlength="2" maxlength="32" pattern="[a-zA-Z0-9._\-]+" {{'readonly' if name}}></label>
+<label>显示名称<input name="display" maxlength="48" value="{{u.display}}" placeholder="默认同账号"></label>
+<label>角色<select name="role">{% for code in ['developer','operator','admin'] + ([u.role] if u.role in ['editor','reviewer'] else []) %}<option value="{{code}}" {{'selected' if code==u.role}}>{{roles[code]}}</option>{% endfor %}</select></label>
+<label>{{'重置密码' if name else '初始密码'}}<input type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" {{'required' if not name}} placeholder="{{'不修改请留空' if name else '至少 12 个字符'}}"></label>
+{% if name %}<label class="inline"><input type="checkbox" name="disabled" {{'checked' if u.disabled}}> 停用</label>{% endif %}
+<button class="primary">{{'保存' if name else '创建用户'}}</button></form>
+{% endmacro %}
+<header><h1>用户管理</h1><span>{{g.users|length}} 个账号</span></header>
+<section class="panel block"><h2>邀请成员</h2>{{fields()}}
+<p>管理员维护账号与运营流程。运营人员管理主题和统计。开发者在个人空间设计、协作和投稿。</p></section>
+<section class="panel block"><h2>团队成员</h2>
+{% for name,u in g.users.items() %}
+<details class="member"><summary>{{u.display or name}}　<small>@{{name}} · {{roles[u.role]}} · {{'已停用' if u.disabled else '正常'}}</small></summary>
+{% if name == g.user %}<a href="/profile">编辑个人资料</a>{% else %}{{fields(name,u)}}
+<form method="post" data-confirm="删除账号后，重建同名账号也无法恢复原作品的访问权。确认删除 {{name}}？">{{csrf()}}<input type="hidden" name="username" value="{{name}}"><input type="hidden" name="stamp" value="{{u.stamp}}"><button name="action" value="remove" class="red">删除用户</button></form>{% endif %}</details>
+{% endfor %}</section>{% endblock %}
