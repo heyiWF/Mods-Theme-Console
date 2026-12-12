@@ -1,6 +1,10 @@
 import {format, values, presets} from "./fields.js";
 
+import {glass} from "./glass.js";
+import {drawComponent} from "./material.js";
+
 export const names = {
+  material:"Material 组件",
   text:"文本", field:"自定义", analog:"表盘",month:"月历",week:"周历",progress:"日进度",
   rect:"矩形",ellipse:"椭圆",triangle:"三角形",diamond:"菱形",polygon:"多边形",star:"星形",
   line:"线条",arrow:"箭头",ring:"圆环",arc:"圆弧",heart:"心形",cross:"十字",tag:"标签",bubble:"气泡",wave:"波浪",
@@ -30,22 +34,22 @@ export function template(kind) {
     field("ss",705,22,accent,{font:"monospace"});
   } else if(pro) {
     add("ellipse",64,64,232,232,"#ffcb85",{gradient:"#fff1d6",angle:90});
-    field("MMMM月",102,20,ink,{font:"serif"});
+    field("{完整月份}",102,20,ink,{font:"serif"});
     field("dd",131,105,accent,{font:"Georgia"});
     add("wave",0,257,360,70,"#df7542",{gradient:"#fcb25b"});
     add("wave",0,290,360,60,"#7d2d20",{flipX:true});
     field("yyyy   ·   EEEE",382,18,ink,{weight:600});
     field("{干支年}年  {农历}  ·  {节气}",438,15,accent);
     add("line",56,503,248,1,"#d3ad8c");
-    field("宜    {宜}",548,15,ink);
-    field("忌    {忌}",610,15,ink);
+    field("宜    {宜}",533,15,ink,{wrap:true,h:50});
+    field("忌    {忌}",599,15,ink,{wrap:true,h:50});
     label("日  日  是  好  日",720,13,accent,{spacing:3});
   } else {
     label("C A L E N D A R",48,12,accent,{weight:700});
     field("MM / dd",93,56,ink,{weight:700});
     field("EEEE   ·   {农历}",190,16,accent);
     add("rect",18,260,324,311,"#ffffff",{radius:24,shadow:12});
-    field("yyyy    MMMM月",280,17,ink,{weight:700});
+    field("yyyy    {完整月份}",280,17,ink,{weight:700});
     add("month",36,327,288,219,ink,{size:14,accent,weekStart:1});
     add("rect",18,593,324,113,accent,{radius:24,gradient:"#7a73dd",angle:20});
     field("{节气日}  ·  {物候}",618,19,"#ffffff",{weight:600});
@@ -137,15 +141,88 @@ function shape(c,l) {
   }
 }
 
-export function draw(c,doc,screen,now,media) {
+// Preserve explicit breaks and prefer word boundaries in lists. Bound the
+// measured prefix to the frame and indicate overflow on the last visible line.
+const segmenter=typeof Intl.Segmenter==="function"?new Intl.Segmenter():null;
+export function wrapLines(c,text,w,limit){
+  const out=[],paragraphs=text.split("\n");
+  for(const [index,paragraph] of paragraphs.entries()){
+    const chars=segmenter?Array.from(segmenter.segment(paragraph),part=>part.segment):Array.from(paragraph);
+    let start=0;
+    do{
+      const last=out.length===limit-1;
+      const overflow=last&&(c.measureText(chars.slice(start).join("")).width>w||index+1<paragraphs.length);
+      const suffix=overflow?"…":"";
+      let lo=start,hi=chars.length;
+      while(lo<hi){
+        const mid=Math.ceil((lo+hi)/2);
+        if(c.measureText(chars.slice(start,mid).join("")+suffix).width<=w)lo=mid;
+        else hi=mid-1;
+      }
+      let end=Math.max(start+1,lo);
+      if(end<chars.length&&!/\s/.test(chars[end])){
+        for(let i=end;i>start+(end-start)/2;i--)if(/\s/.test(chars[i-1])){end=i;break}
+      }
+      out.push((lo===start&&last?"":chars.slice(start,end).join("").trimEnd())+suffix);
+      if(last)return out;
+      start=end;
+      while(start<chars.length&&/\s/.test(chars[start]))start++;
+    }while(start<chars.length);
+  }
+  return out;
+}
+
+function boundValue(bind,now) {
+  const second=now.getSeconds(),minute=now.getMinutes()+second/60,day=(now.getHours()+minute/60)/24;
+  if(bind==="minute")return second*100/60;
+  if(bind==="hour")return minute*100/60;
+  if(bind==="month")return (now.getDate()-1+day)*100/new Date(now.getFullYear(),now.getMonth()+1,0).getDate();
+  return day*100;
+}
+
+// Keep objects deliberately drawn beyond the artboard (waves, flares) out
+// of the letterbox when fitting a portrait theme to a landscape display.
+export function frame(doc,screen){
+  const [w,h]=dims(screen);
+  if(doc.mode!=="fit")return {x:0,y:0,w,h};
+  const [dw,dh]=dims(doc),factor=Math.min(w/dw,h/dh);
+  return {x:(w-dw*factor)/2,y:(h-dh*factor)/2,w:dw*factor,h:dh*factor};
+}
+
+export function draw(c,doc,screen,now,media,states=new Map(),interactive=false) {
+  c.save();
+  try {
+    c.resetTransform();
+    c.fillStyle=doc.background;c.fillRect(0,0,screen.width,screen.height);
+    c.scale(screen.dpi/160,screen.dpi/160);
+    if(doc.mode==="fit"){
+      const {x,y,w,h}=frame(doc,screen);
+      c.beginPath();c.rect(x,y,w,h);c.clip();
+    }
+    paintLayers(c,doc,screen,now,media,states,interactive);
+  } finally {c.restore()}
+}
+
+function paintLayers(c,doc,screen,now,media,states,interactive) {
   let fields;
   try {fields=values(now,doc.locale)} catch {fields={}}
-  c.resetTransform();
-  c.fillStyle=doc.background;c.fillRect(0,0,screen.width,screen.height);
-  c.scale(screen.dpi/160,screen.dpi/160);
-  for(const layer of doc.layers) {
+  // A cache key describes the actual pixels behind a lens, including loaded
+  // fonts, image readiness, time-derived text and temporary component state.
+  const lastLens=doc.layers.findLastIndex(l=>!l.hidden&&l.effect&&l.effect!=="none");
+  let stamp=lastLens>=0?JSON.stringify([screen.width,screen.height,screen.dpi,doc.background,
+    doc.accent,doc.locale,doc.mode,doc.width,doc.height,doc.dpi,interactive]):"";
+  for(const [index,layer] of doc.layers.entries()) {
     if(layer.hidden)continue;
     const l=adapt(layer,doc,screen),{w,h,kind:k}=l;
+    if(l.bind&&l.bind!=="manual")l.value=boundValue(l.bind,now);
+    const value=k==="field"?format(l.format??presets[l.field]??"{"+l.field+"}",fields):l.text;
+    if(stamp&&index<=lastLens){
+      if(k==="video"||k==="analog")stamp="";
+      else {
+        const tick=k==="week"||k==="month"?now.toDateString():k==="progress"?Math.floor(+now/1000):null;
+        stamp+=JSON.stringify([l,states.get(l.id),value,tick,media.get(l.asset)?.naturalWidth,media.get(l.font)?.status]);
+      }
+    }
     l.accent ||= doc.accent;
     c.save();
     try {
@@ -162,6 +239,7 @@ export function draw(c,doc,screen,now,media) {
         grad.addColorStop(0,l.fill||doc.accent);grad.addColorStop(1,l.gradient);c.fillStyle=grad;
       }
       c.strokeStyle=l.stroke||"#000000";c.lineWidth=Math.max(.1,(l.strokeWidth||1)*scale);
+      if(k==="material"){drawComponent(c,l,states.get(l.id));continue}
       if(k==="analog"){dial(c,l,now);continue}
       if(["text","field","month","week"].includes(k)){
         const family=fonts.includes(l.font)?l.font:l.font?"asset"+l.font:"sans-serif";
@@ -169,12 +247,12 @@ export function draw(c,doc,screen,now,media) {
         c.font=(l.italic?"italic ":"")+(l.weight||400)+" "+size+"px "+family+", sans-serif";
         c.textAlign=l.align||"center";c.textBaseline="middle";c.letterSpacing=(l.spacing||0)*l.sx+"px";
         if(k==="month"||k==="week"){calendar(c,l,now,doc.locale);continue}
-        const val=k==="text"?l.text||"":format(l.format??presets[l.field]??"{"+l.field+"}",fields);
+        const val=String(value??""),leading=size*(l.lineHeight||1.25);
         const x=l.align==="left"?0:l.align==="right"?w:w/2;
-        const lines=String(val).split("\n");
+        const lines=l.wrap?wrapLines(c,val,w,Math.max(1,Math.floor((h-size)/Math.max(leading,.01))+1)):val.split("\n");
         c.beginPath();c.rect(0,0,w,h);c.clip();
         lines.forEach((line,i)=>{
-          const y=h/2+(i-(lines.length-1)/2)*size*(l.lineHeight||1.25);
+          const y=h/2+(i-(lines.length-1)/2)*leading;
           if(l.strokeWidth)c.strokeText(line,x,y,w);
           c.fillText(line,x,y,w);
         });
@@ -184,6 +262,11 @@ export function draw(c,doc,screen,now,media) {
       shape(c,l);
       if(["line","ring","arc","path"].includes(k)){
         c.strokeStyle=c.fillStyle;c.stroke();continue;
+      }
+      if(l.effect&&l.effect!=="none"&&(k==="rect"||k==="ellipse")){
+        glass(c,l,layer,doc,stamp,interactive);
+        if(l.strokeWidth)c.stroke();
+        continue;
       }
       if(k==="image"||k==="video"){
         const asset=media.get(l.asset);

@@ -1,9 +1,13 @@
-{% extends "base.html" %}{% block extra %}<script type="module" src="/static/library.js"></script>{% endblock %}{% block title %}我的主题库{% endblock %}{% block body %}
+{% extends "base.html" %}{% block extra %}<link rel="stylesheet" href="/static/gallery.css"><script type="module" src="/static/library.js"></script>{% endblock %}{% block title %}我的主题库{% endblock %}{% block body %}
 <header><div><h1>我的主题库</h1><p>你好，{{g.users[g.user].display or g.user}}。从模板开始，或继续上次的设计。</p></div></header>
-<form action="/studio/new" method="post" class="panel block staff">{{csrf()}}
+<form id="new-project" action="/studio/new" method="post" class="panel block staff">{{csrf()}}
 <label>主题名称<input name="title" required maxlength="40" placeholder="给设计起个名字"></label>
 <label>设计类型<select name="kind">{% for kind,label in kinds.items() %}<option value="{{kind}}">{{'CalendarMods' if kind=='pro' else 'ClockMods'}} · {{label}}</option>{% endfor %}</select></label>
+<input type="hidden" name="preset" value="">
+<button type="button" id="browse">▦　挑选模板</button>
 <button class="primary">＋ 新建设计</button></form>
+<dialog id="chooser"><form method="dialog"><button class="close" aria-label="关闭">×</button></form><h2>从模板开始</h2>
+<p>选一个喜欢的设计，创建后可以自由修改每个图层。</p><div class="shelf" id="families"></div><div id="samples" class="preset-grid"></div></dialog>
 {% set tab=request.args.get('tab','') %}{% set app=request.args.get('product','') %}
 <div class="shelf">{% for code,label in [('', '全部')] + statuses.items()|list %}<a class="button {{'primary' if tab==code}}" href="?tab={{code}}&product={{app}}">{{label}}</a>{% endfor %}</div>
 <div class="works">{% for r in entries if not tab or tab==r.status or tab=='shared' and r.shared %}

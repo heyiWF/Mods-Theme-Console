@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{config.title}} · Mods Studio</title><meta name="csrf" content="{{session.csrf}}">
-<link rel="stylesheet" href="/static/studio.css"><script type="module" src="/static/board.js"></script>
+<link rel="stylesheet" href="/static/studio.css"><link rel="stylesheet" href="/static/gallery.css"><script type="module" src="/static/board.js"></script>
 <script type="application/json" id="config">{{config|tojson}}</script></head>
 <body>
 <header>
@@ -16,7 +16,9 @@
 {% if config.owner %}<button id="share">共享</button>{% if config.canEdit %}<button id="submit" class="primary">提交审核</button>{% endif %}{% endif %}
 </header>
 <aside id="left"><nav><button data-tab="insert">组件</button><button data-tab="layers">图层</button><button data-tab="media">素材</button></nav>
-<div id="insert"><input type="search" placeholder="搜索形状、字段…" id="search"><div id="palette"></div></div>
+<div id="insert">{% if config.canEdit %}<button class="open-presets" id="templates"><span>▦　画板模板</span><b>›</b></button>{% endif %}
+<div id="filters"><input type="search" placeholder="搜索组件、形状、字段…" aria-label="搜索组件" id="search">
+<div class="sections">{% for code,label in [("all","全部"),("surfaces","材质"),("elements","组件"),("shapes","形状"),("fields","字段")] %}<button data-section="{{code}}" aria-pressed="{{ 'true' if code=='all' else 'false' }}">{{label}}</button>{% endfor %}</div></div><div id="palette"></div></div>
 <div id="layers" hidden></div><div id="media" hidden>
 {% if config.canEdit %}<button id="upload" class="secondary">＋ 上传素材</button><input type="file" id="files" hidden multiple accept=".png,.jpg,.jpeg,.webp,.ttf,.otf,.mp4,.webm">
 <p>可拖入图片、视频或字体。单个项目最多 80 MiB。仅提交画板引用的素材，请确认已获授权。</p>{% endif %}<div id="assets"></div></div></aside>

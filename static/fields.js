@@ -2,7 +2,7 @@ import {SolarDay, SolarTime} from "./tyme.mjs";
 
 export const presets = {
   时间:"HH:mm", 秒钟:"HH:mm:ss", 毫秒:"ss.SSS", 十二小时:"hh:mm a", 上午下午:"a",
-  日期:"yyyy 年 M 月 d 日", 星期:"EEEE", 月份:"MMMM", 年月:"yyyy / MM", 日:"dd",
+  日期:"yyyy 年 M 月 d 日", 星期:"EEEE", 月份:"MMMM", 完整月份:"{完整月份}", 年月:"yyyy / MM", 日:"dd",
   中文日期:"YYY年MMM月DD日", 自定义:"M月d日 E · {农历}"
 };
 export const groups = {
@@ -31,6 +31,7 @@ export function values(date, locale) {
       yyyy:y,yy:pad(y%100),YYY:year("〇"),YYYY:year("零"),M:m,MM:pad(m),
       MMM:locale.startsWith("zh")?cn(m):local("month","short"),
       MMMM:locale.startsWith("zh")?cn(m):local("month","long"),
+      完整月份:locale.startsWith("zh")?cn(m)+"月":local("month","long"),
       d,dd:pad(d),DD:en||ko?d:cn(d),E:local("weekday","short"),EEEE:local("weekday","long"),
       农历:month+l.getName(),农历全称:text(l),农月:month,农日:l.getName(),
       生肖:text(l.getYearSixtyCycle().getEarthBranch().getZodiac()),

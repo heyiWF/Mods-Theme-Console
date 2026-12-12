@@ -138,3 +138,5 @@ pre,#json{font:12px/1.65 Consolas,monospace;white-space:pre-wrap;overflow-wrap:a
 .bar{align-items:center}.bar meter{flex:1;height:16px}.bar meter::-webkit-meter-optimum-value{background:var(--purple)}
 
 .tile{height:195px;padding:9px;gap:5px;justify-items:center}.tile canvas{height:152px;max-width:100%;object-fit:contain;box-shadow:0 6px 14px #1b1e331f;border-radius:4px}.account div{min-width:0;overflow-wrap:anywhere}
+
+#chooser{padding:26px;border:none;border-radius:18px;width:min(900px,94vw);color:inherit}#chooser::backdrop{background:#14163080}#chooser .close{float:right;min-height:31px;padding:2px 10px}#chooser .shelf{margin:12px 0}

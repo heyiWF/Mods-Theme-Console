@@ -9,6 +9,67 @@ from playwright.sync_api import sync_playwright
 from check_stack import BASE, API, catalog
 
 
+RENDER_CHECK = r"""async () => {
+    const {draw,wrapLines}=await import("/static/render.js");
+    const {starter,catalog}=await import("/static/templates.js");
+    const {components,component,controlState}=await import("/static/material.js");
+    const c=document.createElement("canvas");
+    const ctx=c.getContext("2d",{willReadFrequently:true});
+    c.width=c.height=160;
+    const rect=(id,x,w,fill)=>({id,kind:"rect",x,y:0,w,h:160,fill});
+    const bar=rect("bar",32,48,"#ffffff");
+    const pane={...rect("lens",20,120,"#000000"),y:20,h:120,effect:"blur",backdrop:6,tint:0,vibrancy:100,rim:0};
+    const doc={...starter("clock",""),background:"#000000",width:160,height:160,dpi:160,layers:[bar,pane]};
+    const now=new Date("2028-02-29T12:30:45");
+    const read=x=>ctx.getImageData(x,80,1,1).data[0];
+    const paint=()=>draw(ctx,doc,doc,now,new Map());
+    const verify=(test,name)=>{if(!test)throw Error(name)};
+    paint();
+    verify(read(80)>35&&read(80)<200&&read(2)===0,"Gaussian transition");
+    Object.assign(pane,{effect:"liquid",backdrop:0,bend:0,thickness:20});
+    paint();
+    verify(read(24)===0&&read(52)===255,"zero refraction");
+    pane.bend=18;
+    paint();
+    verify(read(24)>235&&read(52)===255,"inward refraction");
+    bar.fill="#111111";
+    paint();
+    verify(read(24)<24,"stale glass cache");
+    pane.kind="ellipse";pane.rotation=90;pane.flipX=true;
+    paint();
+    verify(read(52)>10&&read(52)<24,"inverse transform");
+    const dot=rect("indicator",0,160,"#000000");
+    Object.assign(dot,component("meter"),{w:160,h:10,y:75,accent:"#ffffff",fill:"#000000",bind:"minute"});
+    doc.layers=[dot];paint();
+    verify(read(110)>240&&read(140)<15,"minute progress");
+    const tab=component("tabs");
+    verify(controlState(tab,null,1).index===2&&tab.index===0,"preview mutation");
+    ctx.font="14px sans-serif";
+    const lines=wrapLines(ctx,"one two three four five six seven eight",53,2);
+    verify(lines.length===2&&lines[1].endsWith("…")&&lines.every(l=>ctx.measureText(l).width<=54),"wrap");
+    for(const type of Object.keys(components)){
+      doc.layers=[{...component(type),id:"control",x:0,y:0}];paint();
+    }
+    let count=0;
+    for(const [kind,items] of Object.entries(catalog)){
+      for(const [key] of items) {
+        const theme=starter(kind,key);
+        for(const [width,height,dpi] of [[360,800,160],[320,240,200],[540,320,240]]){
+          c.width=width;c.height=height;
+          draw(ctx,theme,{width,height,dpi},now,new Map());
+          verify(ctx.getImageData(0,0,1,1).data[3]===255,key+" transparent canvas");
+          if(width>height&&key==="aurora"){
+            const pixel=ctx.getImageData(0,0,1,height).data;
+            for(let i=0;i<pixel.length;i+=4)verify(pixel[i]===17&&pixel[i+1]===23&&pixel[i+2]===51,"letterbox");
+          }
+          count++;
+        }
+      }
+    }
+    return [Object.keys(components).length,count];
+}"""
+
+
 def login(browser, username, password, errors):
     page = browser.new_page(viewport={"width": 1440, "height": 920})
     page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -45,10 +106,28 @@ def main():
             owner.goto(BASE + "/studio")
             owner.fill("[name=title]", title)
             owner.select_option("[name=kind]", kind)
-            owner.locator("button.primary").click()
+            if kind == "clock":
+                owner.locator("#browse").click()
+                owner.locator("[data-preset=aurora]").click()
+            elif kind == "pro":
+                owner.locator("#browse").click()
+                owner.locator("[data-preset=lagoon]").click()
+            else:
+                owner.locator("#new-project button.primary").click()
             owner.locator("#state").filter(has_text="已保存").wait_for()
             key = owner.url.rsplit("/", 1)[1]
             if kind == "clock":
+                assert owner.evaluate(RENDER_CHECK) == [16, 36]
+                owner.locator("#templates").click()
+                owner.locator("[data-preset=mono]").click()
+                owner.locator("#undo").click()
+                owner.locator("[data-section=surfaces]").click()
+                owner.locator("[data-key=liquid]").click()
+                owner.locator("[data-prop=bend]").fill("26")
+                owner.locator("[data-section=elements]").click()
+                owner.locator("[data-key=spinner]").click()
+                owner.select_option("[data-prop=bind]", "hour")
+                owner.locator("[data-section=shapes]").click()
                 owner.locator("[data-key=star]").drag_to(owner.locator("#overlay"))
                 owner.locator("[data-prop=sides]").fill("7")
                 owner.keyboard.press("Tab")
@@ -110,6 +189,9 @@ def main():
             doc = json.loads(response.body())
             if kind == "clock":
                 assert any(l.get("sides") == 7 for l in doc["layers"])
+                assert any(l.get("effect") == "liquid" and l["bend"] == 26 for l in doc["layers"])
+                assert any(l.get("bind") == "hour" for l in doc["layers"])
+                assert any(l.get("component") == "switch" and l["state"] for l in doc["layers"])
             if kind == "pro":
                 assert len(doc["resources"]) == 1
                 digest = next(iter(doc["resources"]))

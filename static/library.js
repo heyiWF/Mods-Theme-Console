@@ -1,4 +1,5 @@
-import {template,draw} from "./render.js";
+import {gallery,starter} from "./templates.js";
+import {draw} from "./render.js";
 
 // Load project data only when the card approaches the viewport. Thumbnails never autoplay video.
 const observer=new IntersectionObserver(entries=>{
@@ -12,7 +13,7 @@ for(const card of document.querySelectorAll("[data-project]"))observer.observe(c
 async function paint(card){
   const base=card.dataset.project;
   const {doc}=await (await fetch(base+"/thumbnail")).json();
-  const theme=doc.schema?doc:template(card.dataset.kind);
+  const theme=doc.schema?doc:starter(card.dataset.kind,doc.preset);
   const ratio=Math.min(420/theme.height,560/theme.width);
   card.width=Math.round(theme.width*ratio);card.height=Math.round(theme.height*ratio);
   const media=new Map();
@@ -23,3 +24,24 @@ async function paint(card){
   }
   draw(card.getContext("2d"),theme,{width:card.width,height:card.height,dpi:theme.dpi*ratio},new Date(),media);
 }
+
+const create=document.getElementById("new-project"), chooser=document.getElementById("chooser");
+const kind=create.elements.kind;
+function browse(type){
+  const families=document.getElementById("families");
+  families.replaceChildren();
+  for(const opt of kind.options){
+    const tab=document.createElement("button");
+    tab.textContent=opt.text;tab.className=opt.value===type?"primary":"";
+    tab.onclick=()=>browse(opt.value);
+    families.append(tab);
+  }
+  gallery(document.getElementById("samples"),type,(key,name)=>{
+    kind.value=type;
+    create.elements.preset.value=key;
+    if(!create.elements.title.value.trim())create.elements.title.value=name;
+    chooser.close();create.requestSubmit();
+  });
+}
+kind.onchange=()=>{create.elements.preset.value=""};
+document.getElementById("browse").onclick=()=>{browse(kind.value);chooser.showModal()};

@@ -9,14 +9,45 @@ import secrets
 from flask import Blueprint, abort, g, redirect, render_template, request, send_file, url_for
 from PIL import Image
 
-KINDS = {"clock": "时钟", "calendar": "周历", "pro": "插画日历"}
+KINDS = {"clock": "时钟", "calendar": "日历", "pro": "日历 Pro"}
 STATUS = {"draft": "草稿", "shared": "已共享", "pending": "已提交", "adopted": "已采纳", "rejected": "已驳回"}
 SHAPES = set("rect ellipse line polygon star triangle heart diamond arrow arc ring cross tag bubble wave path".split())
-ELEMENTS = SHAPES | set("text field analog month week image video progress".split())
+ELEMENTS = SHAPES | set("text field analog month week image video progress material".split())
 MEDIA_LIMIT = 80 * 1024 * 1024
 LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
-    points sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight""".split())
+    points sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight wrap
+    effect backdrop tint vibrancy rim bend thickness light
+    component variant ink onColor icon state value index bind""".split())
+
+MATERIAL = set("button fab chip badge switch check radio slider meter spinner tabs nav card list input banner".split())
+ICONS = set("none add check time date bell search settings right play pause heart sun moon star menu".split())
+STARTERS = {"clock": ("aurora","mono","sunrise"), "calendar": ("iris","horizon","paper"),
+            "pro": ("solstice","lagoon","orchid")}
+EFFECTS = {"backdrop":(0,64), "vibrancy":(0,240), "rim":(0,100), "bend":(0,48),
+           "thickness":(1,80), "light":(-180,180), "tint":(0,100)}
+
+
+def validate_style(layer):
+    if "effect" in layer or any(key in layer for key in EFFECTS):
+        require(layer["kind"] in ("rect","ellipse"), "仅矩形与椭圆可使用背景材质")
+        require(layer.get("effect") in ("none","blur","frost","liquid"),"不支持的材质")
+        for prop, (lo,hi) in EFFECTS.items():
+            if prop in layer:
+                require(number(layer[prop],lo,hi), "材质参数超出范围")
+    if layer["kind"]=="material":
+        require(layer["component"] in MATERIAL, "不支持的 Material 组件")
+        require(layer.get("variant","filled") in ("filled","outlined","text"))
+        require(layer.get("icon","none") in ICONS)
+        if "bind" in layer:
+            require(layer["component"] in ("meter", "spinner", "slider"))
+            require(layer["bind"] in ("manual", "day", "hour", "minute", "month"))
+        require(type(layer.get("state",False)) is bool)
+        require(number(layer.get("value",0),0,100))
+        require(type(layer.get("index",0)) is int and 0<=layer.get("index",0)<=4)
+        require(all(color(layer[key]) for key in ("ink","onColor","accent","fill") if key in layer))
+    else:
+        require(not {"component","variant","ink","onColor","icon","state","value","index","bind"}.intersection(layer))
 
 
 def require(condition, message="请检查画板参数"):
@@ -54,13 +85,14 @@ def validate(doc):
         require(layer["kind"] in ELEMENTS and re.fullmatch("[a-zA-Z0-9_-]{1,48}", layer["id"]))
         require(layer["id"] not in seen, "重复的图层编号")
         seen.add(layer["id"])
+        validate_style(layer)
         for key in ("x", "y", "w", "h", "rotation", "size", "spacing", "lines", "angle", "radius", "shadow",
                     "strokeWidth", "weight", "opacity", "sides", "blur", "sweep", "start", "lineHeight", "weekStart"):
             if key in layer:
                 require(number(layer[key], -16384, 16384))
         require(all(number(layer[k], 1, 16384) for k in ("w", "h")) and
                 all(number(layer[k], -16384, 16384) for k in ("x", "y")))
-        for k, maximum in (("sides", 64), ("shadow", 80), ("blur", 64), ("size", 1200), ("opacity", 1)):
+        for k, maximum in (("radius", 16384), ("sides", 64), ("shadow", 80), ("blur", 64), ("size", 1200), ("opacity", 1)):
             if k in layer:
                 require(number(layer[k], 0, maximum))
         for key in ("fill", "gradient", "stroke", "accent"):
@@ -69,7 +101,7 @@ def validate(doc):
         for k in ("name", "text", "field", "format", "font", "align", "anchorX", "anchorY", "asset", "fit"):
             if k in layer:
                 require(isinstance(layer[k], str) and len(layer[k]) <= (2000 if k == "text" else 200))
-        for k in ("hidden","locked","flipX","flipY","italic","seconds"):
+        for k in ("hidden","locked","flipX","flipY","italic","seconds","wrap"):
             if k in layer:
                 require(type(layer[k]) is bool)
         if "asset" in layer:
@@ -84,6 +116,7 @@ def validate(doc):
             require(isinstance(layer["points"], list) and len(layer["points"]) <= 2000
                     and all(isinstance(p, list) and len(p) == 2 and all(number(x, -2, 2) for x in p)
                             for p in layer["points"]))
+    require(sum(row.get("effect","none") != "none" for row in doc["layers"]) <= 12, "最多 12 个背景材质图层")
     require(sum(row["kind"] == "video" for row in doc["layers"]) <= 3, "最多三个视频图层")
     require(len(json.dumps(doc, ensure_ascii=False).encode()) <= 512 * 1024, "画板描述超过 512 KiB")
 
@@ -203,10 +236,13 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             abort(403)
         kind, key = request.form["kind"], secrets.token_hex(12)
         require(kind in KINDS)
+        preset = request.form.get("preset","")
+        require(not preset or preset in STARTERS[kind], "模板不适用于该类型")
+        initial = {"preset":preset} if preset else {}
         product = "calendarmods" if kind == "pro" else "clockmods"
         with connect(paths[product], True) as db:
             db.execute("INSERT INTO projects(id,owner,kind,title,body) VALUES(?,?,?,?,?)",
-                       (key, g.uid, kind, title(), b"{}"))
+                       (key, g.uid, kind, title(), services[product].encode(initial)))
         return redirect(url_for("studio.board", product=product, key=key))
 
     def library_files(db, key):

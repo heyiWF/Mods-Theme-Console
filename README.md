@@ -8,9 +8,11 @@
 
 管理员在「用户管理」邀请成员。开发者可在私人主题库中拖放图层、上传素材、共享作品并投稿。运营人员可查看审核快照、处理上架下架并查阅统计。三个 Android 客户端默认离线，完整自由图层另有版本化 API，现有原生模板只读取兼容样式。
 
-![ClockMods 时钟画板](docs/studio-clock.png)
+编辑器提供 [12 套可拆分模板、玻璃效果与 16 种 Material 风格组件](STUDIO.md#画板模板与材质)。可在预览中操作开关、滑杆和分段按钮，用模拟日期检查进度、月历与宜忌排版。
 
-[ClockMods 日历](docs/studio-calendar.png) · [CalendarMods 日历](docs/studio-pro.png)
+![极光轨道与组件库](docs/studio-editor.png)
+
+[玻璃参数](docs/studio-lens.png) · [模板选择](docs/studio-gallery.png) · [经典时钟](docs/studio-clock.png) · [ClockMods 日历](docs/studio-calendar.png) · [CalendarMods 日历](docs/studio-pro.png)
 
 ## 界面预览
 

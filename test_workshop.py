@@ -75,6 +75,30 @@ class WorkshopTest(unittest.TestCase):
         self.assertEqual(self.client.get(copy).status_code,200)
         self.assertEqual(self.post(copy+"/delete",rev="1").status_code,302)
 
+    def test_presets_and_layer_properties(self):
+        for kind, preset in [("pro", "aurora"), ("calendar", "other"), ("clock", "iris")]:
+            self.assertEqual(self.post("/studio/new", kind=kind, title="测试", preset=preset).status_code, 400)
+        self.path = self.post("/studio/new", kind="clock", title="极光", preset="aurora").location
+        self.assertIn(b'aurora', self.client.get(self.path).data)
+        layer = dict(id="lens", kind="rect", effect="liquid", x=20, y=90, w=320, h=200,
+                     bend=20, backdrop=1.5, tint=18, light=-64, vibrancy=130, rim=72, thickness=11)
+        widget = dict(id="material", kind="material", component="spinner", bind="month",
+                      x=80, y=64, w=64, h=64, state=True, icon="time", ink="#173452", value=38)
+        for patch in [dict(bend=49), dict(backdrop=True), dict(thickness=0), dict(light=-181),
+                      dict(effect="unknown"), dict(kind="star"), dict(wrap="true"), dict(blur=65)]:
+            with self.subTest(patch=patch):
+                self.assertEqual(self.save(1, layers=[dict(layer, **patch)]).status_code, 400)
+        for patch in [dict(component="link"), dict(bind="other"), dict(component="card"),
+                      dict(index=True), dict(index=5), dict(icon="html"), dict(state=1),
+                      dict(ink="red"), dict(value=-1), dict(variant="shadow")]:
+            with self.subTest(patch=patch):
+                self.assertEqual(self.save(1, layers=[dict(widget, **patch)]).status_code, 400)
+        panes = [dict(layer, id=str(n)) for n in range(13)]
+        self.assertEqual(self.save(1, layers=panes).status_code, 400)
+        self.assertEqual(self.save(1, layers=panes[:12]+[widget, dict(self.doc["layers"][0], wrap=True)]).json["rev"], 2)
+        self.assertEqual(self.save(2, layers=[layer, widget]).json["rev"], 3)
+        self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"]["layers"], [layer, widget])
+
     def test_validation_and_review(self):
         self.assertEqual(self.save(1,width=99999).status_code,400)
         self.assertEqual(self.save(1,renderer="photo.v1").status_code,400)

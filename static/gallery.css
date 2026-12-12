@@ -1,0 +1,6 @@
+.preset-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:16px}
+.preset-grid .preset{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid #e3e4eb;background:#f6f7fb;padding:15px 8px 12px;min-width:0;white-space:normal;color:#21253b;border-radius:14px;font-size:14px;transition:.16s}
+.preset-grid .preset:hover,.preset-grid .preset:focus-visible{background:#f2efff;border-color:#7258ed;transform:translateY(-2px);box-shadow:0 8px 15px #3e278612}
+.preset-grid canvas{position:static;display:block;width:min(90%,160px);height:auto;aspect-ratio:9/20;margin-bottom:9px;box-shadow:0 4px 15px #22283b21;border-radius:14px}
+.preset-grid small{font-weight:400;font-size:12px;color:#70768a;margin:0}
+@media(max-width:760px){.preset-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

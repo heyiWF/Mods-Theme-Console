@@ -49,3 +49,28 @@ dialog::backdrop{background:#15153466}dialog h2{margin:0 0 20px;font-size:19px}.
 body.preview{grid-template-columns:1fr}body.preview aside,body.preview #overlay,body.preview #tools{display:none}
 [hidden]{display:none!important}
 @media(max-width:1060px){body{grid-template-columns:198px minmax(335px,1fr) 224px}#left>div,section{padding:10px}#title{width:110px}header{gap:2px}#state{max-width:85px}}
+
+#modal:has(.preset-grid),#chooser{width:min(900px,94vw)}
+.open-presets{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px;padding:8px 12px;background:#eeebff;color:#5844bc;width:100%}
+.open-presets b{font-size:16px}
+.optics button{font-size:11px}
+.swatch{display:block;position:relative;background:linear-gradient(50deg,#4446c8,#65ccfe 38%,#f7a1cb 63%,#a386ff);width:41px;height:32px;overflow:hidden;border-radius:6px}
+.swatch:before{content:"";position:absolute;width:23px;height:23px;left:-1px;bottom:-4px;background:#503ed4;border-radius:50%}
+.swatch:after{content:"";position:absolute;inset:5px 9px;background:#ffffff1e;backdrop-filter:blur(3px);border-radius:5px}
+.swatch.frost:after{background:#ffffff52;border:1px solid #fffd;box-shadow:0 4px 6px #40337944}
+.swatch.liquid:after{border-radius:50%;border:1px solid #fffc;backdrop-filter:saturate(170%);box-shadow:inset 2px 2px 4px #fff9,inset -2px -2px 3px #31239788,1px 3px 5px #34288544}
+.widgets canvas{width:55px;height:26px;position:static}
+.slider-row{display:grid;gap:0}
+#filters{position:sticky;top:49px;padding:4px 0 8px;background:white;z-index:1}
+#left{scroll-padding-top:144px}
+#left nav{z-index:2}
+.sections{display:flex;gap:2px;margin-top:7px}
+.sections button{font-size:11px;flex:1;font-weight:500;padding:4px 0;color:#60657a}
+.sections button[aria-pressed=true]{color:#4b36bc;background:#efecff;font-weight:700}
+.slider-row>div{display:flex;align-items:center;gap:4px;color:#46495f}
+.slider-row input[type=number]{width:54px;padding:2px 3px;color:var(--brand);margin-left:auto;font-variant-numeric:tabular-nums}
+.slider-row input[type=range]{width:100%;cursor:pointer;margin:0;padding:0}
+#left h3{color:#54596c}
+#inspector section h3{font-size:13px}
+#inspector .pair{gap:10px}
+@media(max-width:1060px){.widgets canvas{width:46px}.optics button{font-size:10px}}
