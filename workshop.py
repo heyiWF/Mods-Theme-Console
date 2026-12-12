@@ -310,8 +310,10 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             inspect_files({"font.face":data})
             mime = "font/otf" if data[:4] == b"OTTO" else "font/ttf"
         elif data[4:8] == b"ftyp" and data[8:12] in (b"isom", b"mp41", b"mp42", b"iso2", b"avc1"):
+            require(b"moov" in data and b"mdat" in data, "MP4 缺少视频数据")
             mime = "video/mp4"
         elif data.startswith(b"\x1aE\xdf\xa3") and b"webm" in data[:256]:
+            require(b"\x1f\x43\xb6\x75" in data, "WebM 缺少媒体帧")
             mime = "video/webm"
         else:
             require(len(data) <= 8 * 1024 * 1024, "图片上限为 8 MiB")

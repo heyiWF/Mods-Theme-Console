@@ -106,6 +106,13 @@ class WorkshopTest(unittest.TestCase):
             self.assertEqual(json.loads(db.execute("SELECT document FROM design_releases").fetchone()[0])["accent"],"#aa0022")
             self.assertEqual(json.loads(db.execute("SELECT manifest FROM drafts WHERE number=3").fetchone()[0])["version"],2)
 
+    def test_reject_empty_video_container(self):
+        header = b"\x1aE\xdf\xa3webm"
+        response = self.post(self.path+"/upload", file=(io.BytesIO(header),"empty.webm"))
+        self.assertEqual(response.status_code,400)
+        with connect(self.paths["clockmods"]) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM media").fetchone()[0],0)
+
     def test_private_and_unused_assets_never_published(self):
         for kind in ("clock","calendar","pro"):
             self.login("alice")

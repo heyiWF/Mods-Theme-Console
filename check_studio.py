@@ -70,6 +70,17 @@ def main():
                 owner.select_option("#device",index=4)
                 assert owner.locator("#canvas").evaluate("c=>c.width===2048 && c.height===1536")
                 owner.select_option("#device",index=0)
+            if kind == "calendar":
+                # A tiny VP8 fixture cycles four solid colors, one frame every 200 ms.
+                owner.locator("#files").set_input_files(Path("tests/colors.webm"))
+                owner.locator(".asset").first.wait_for()
+                owner.wait_for_function("""() => {
+                    const c = document.querySelector('#canvas');
+                    const pixel = c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data[0];
+                    if (pixel === 204 || pixel > 160) return false;
+                    window.frameSamples ??= new Set();
+                    return window.frameSamples.add(pixel).size >= 3;
+                }""")
             if kind == "pro":
                 owner.locator("#files").set_input_files(Path("test-results/studio-clock.png"))
                 owner.locator(".asset").first.wait_for()

@@ -158,6 +158,7 @@ on("submit",()=>{
     send.disabled=true;
     try {
       if(!await save())throw Error($("state").textContent);
+      if(doc.layers.some(l=>l.kind==="video"&&!l.hidden&&media.get(l.asset)?.readyState<2))throw Error("请等待视频解码完成或替换无法播放的素材");
       if(failures.size&&doc.layers.some(l=>failures.has(l.asset)||failures.has(l.font)))throw Error("部分素材无法解码，请替换后提交");
       await request("submit",{rev:cfg.rev});location.assign("/studio?tab=pending");
     }catch(e){message.textContent=e.message;send.disabled=false}
@@ -256,10 +257,33 @@ function loadAsset(file) {
   }else{
     const video=mime.startsWith("video/");
     const obj=video?document.createElement("video"):new Image();
-    if(video)Object.assign(obj,{muted:true,loop:true,autoplay:true,playsInline:true});
+    if(video)Object.assign(obj,{muted:true,loop:true,preload:"metadata",playsInline:true});
     media.set(digest,obj);obj.onerror=failed;obj.onload=render;obj.src=src;
   }
 }
+// Off-DOM video elements do not meet Chromium’s viewport autoplay heuristic.
+const playing = new Set();
+function syncVideos(){
+  const visible = document.hidden ? new Set() :
+    new Set(doc.layers.filter(l=>l.kind==="video"&&!l.hidden).map(l=>l.asset));
+  for(const [hash,video] of media){
+    if(!(video instanceof HTMLVideoElement))continue;
+    if(!visible.has(hash)){
+      playing.delete(hash);
+      if(!video.paused)video.pause();
+    }else if(!playing.has(hash)){
+      playing.add(hash);
+      video.play().catch(err=>{
+        if(err.name==="AbortError")return;
+        if(err.name==="NotAllowedError"){
+          toast("点一下画板开始播放视频");
+          document.addEventListener("pointerdown",()=>{playing.delete(hash);syncVideos()},{once:true});
+        }else failures.add(hash);
+      });
+    }
+  }
+}
+document.addEventListener("visibilitychange",syncVideos);
 function assets() {
   const box=$("assets");box.replaceChildren();
   for(const f of Object.values(cfg.files)){
@@ -278,7 +302,7 @@ function assets() {
         const obj=media.get(digest);
         if(obj instanceof HTMLVideoElement)obj.pause();
         if(obj instanceof FontFace)document.fonts.delete(obj);
-        media.delete(digest);
+        playing.delete(digest);media.delete(digest);
         history=[];future=[];clipboard=[];assets();inspect();updateSave();
       }catch(e){toast(e.message)}
     },"danger","删除未引用素材");
@@ -528,6 +552,7 @@ stage.onwheel=e=>{
 };
 const coords=e=>{const r=sheet.getBoundingClientRect();return [(e.clientX-r.left)/ratio(),(e.clientY-r.top)/ratio()]};
 function render(){
+  syncVideos();
   const time=new Date($("time").value);
   draw(ctx,doc,screen,!Number.isNaN(+time)&&$("time").validity.valid?time:new Date(),media);
   guides.resetTransform();guides.clearRect(0,0,overlay.width,overlay.height);
