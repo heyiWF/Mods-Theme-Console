@@ -15,6 +15,20 @@ jobs:
       - run: python -m unittest -v
       - run: python -m playwright install --with-deps chromium
       - run: python check_editor.py
+      - name: Publish through the running console and restore fresh volumes
+        run: |
+          export OPS_BOOTSTRAP_PASSWORD="$(openssl rand -hex 24)"
+          chmod 600 vendor/*/*.py vendor/*/*.sql console_app.py manage.py
+          sh deploy.sh up
+          python check_stack.py
+          sh deploy.sh backup
+          sh deploy.sh stop
+          export CLOCK_VOLUME=restored_clock CALENDAR_VOLUME=restored_calendar OPS_VOLUME=restored_ops
+          sh deploy.sh restore "$(ls backups/*.tar)"
+          sh deploy.sh up
+          curl -fsS http://127.0.0.1:8765/v1/catalog | python -c 'import json,sys; assert json.load(sys.stdin)["revision"] == 6'
+          curl -fsS http://127.0.0.1:8766/v1/catalog | python -c 'import json,sys; assert json.load(sys.stdin)["revision"] == 3'
+          sh deploy.sh stop
       - uses: actions/upload-artifact@v4
         if: always()
         with:
