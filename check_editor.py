@@ -33,7 +33,14 @@ try:
         for w in (1440,390):
             page.set_viewport_size({"width":w,"height":900})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if w == 390:
+                assert page.locator("tbody .row a").first.bounding_box()["x"] < 350
             page.screenshot(path=f"test-results/console-{w}.png",full_page=True)
+            page.goto("https://test.local/calendarmods/edit?number=1")
+            page.locator("#title").wait_for()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=f"test-results/editor-{w}.png",full_page=True)
+            page.goto("https://test.local/")
         assert not errors, errors
         browser.close()
 finally:
