@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<a href="/">← 主题管理</a><header><div><h1>版本记录</h1><p>{{names[product]}} · {{key}}</p></div></header>
+{% for m,date,assets in versions %}<section class="panel block history"><header><div class="cell">{{art(m)}}<div><b>v{{m.version}}　{{m.title}}</b><small>{{date}} UTC</small></div></div>
+{% if can_edit %}<a class="button" href="{{url_for('editor',product=product,source=m.id,version=m.version)}}">{{'创建新版本' if loop.first else '以此版本创建回退草稿'}}</a>{% endif %}</header>
+<details><summary>主题配置与资源摘要</summary><pre>{{m|tojson(indent=2)}}</pre><pre>{{assets|tojson(indent=2)}}</pre></details></section>{% endfor %}{% endblock %}

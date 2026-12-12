@@ -1,0 +1,9 @@
+vendor/
+backups/
+.env
+*.db*
+*.sqlite*
+.venv/
+__pycache__/
+*.pyc
+test-results/

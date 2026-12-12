@@ -1,0 +1,41 @@
+name: mods-themes
+x-base: &base
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  clock:
+    <<: *base
+    build: ./vendor/clockmods
+    image: local/mods-clock:${IMAGE_TAG:-local}
+    ports: ["127.0.0.1:8765:8765"]
+    volumes: ["clockdata:/data"]
+  calendar:
+    <<: *base
+    build: ./vendor/calendarmods
+    image: local/mods-calendar:${IMAGE_TAG:-local}
+    ports: ["127.0.0.1:8766:8766"]
+    volumes: ["calendardata:/data"]
+  console:
+    <<: *base
+    build: .
+    image: local/mods-console:${IMAGE_TAG:-local}
+    environment:
+      COOKIE_SECURE: "${COOKIE_SECURE:-0}"
+    depends_on:
+      clock: {condition: service_healthy}
+      calendar: {condition: service_healthy}
+    ports: ["127.0.0.1:8780:8780"]
+    volumes:
+      - clockdata:/data/clock
+      - calendardata:/data/calendar
+      - opsdata:/data/ops
+volumes:
+  clockdata:
+    name: ${CLOCK_VOLUME:-mods_clock}
+  calendardata:
+    name: ${CALENDAR_VOLUME:-mods_calendar}
+  opsdata:
+    name: ${OPS_VOLUME:-mods_ops}

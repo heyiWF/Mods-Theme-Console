@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}主题运营{% endblock %} · Mods Console</title>
+<link rel="stylesheet" href="{{url_for('static',filename='console.css')}}"><script defer src="{{url_for('static',filename='console.js')}}"></script></head>
+<body class="{{'auth' if not g.role else ''}}">
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{session.csrf}}">{% endmacro %}
+{% macro logo() %}<span class="brand"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#8775ff"/><path d="M9 28V12l11 11 11-11v16" stroke="white" fill="none" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></svg> Mods Console</span>{% endmacro %}
+{% macro art(m) %}{% set opts=m.get('options',{}) %}{% set surface=m.get('surfaces',{}) %}{% set face=m.id.startswith('remote.clock.') %}<span class="art {{'clock' if face else 'calendar'}}" style="--paper:#{{(opts.get('background') or opts.get('backgroundStart') or surface.get('backdrop') or ('#FF2E335F' if face else '#FFE3E7FA'))[-6:]}};--ink:#{{(opts.get('accent') or surface.get('chrome') or ('#FFFFFFFF' if face else '#FF5148A1'))[-6:]}}">{% if face %}10<span>08</span>{% else %}<small>FRI</small>18{% endif %}</span>{% endmacro %}
+{% if g.role %}<aside>{{logo()}}<p class="navcap">工作台</p>
+<nav><a class="{{'active' if request.endpoint!='audit_page'}}" href="/"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>主题管理</a>
+<a class="{{'active' if request.endpoint=='audit_page'}}" href="/audit"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></svg>操作记录</a></nav>
+<div class="applinks"><p class="navcap">应用</p>{% for code,name in names.items() %}<a href="/?product={{code}}"><i class="{{code}}"></i>{{name}}</a>{% endfor %}</div>
+<div class="account"><span class="avatar">{{g.user[0]|upper}}</span><div><b>{{g.user}}</b><small>{{{'editor':'运营编辑','reviewer':'审核发布','admin':'管理员'}[g.role]}}</small></div><form action="/logout" method="post">{{csrf()}}<button class="link">退出</button></form></div></aside>{% endif %}
+<main>{% for type,text in get_flashed_messages(with_categories=true) %}<p class="notice {{type}}" role="status">{{text}}</p>{% endfor %}
+{% block body %}{% endblock %}</main></body></html>

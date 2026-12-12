@@ -1,0 +1,17 @@
+# Replace with your own DNS names. Caddy runs on the Docker host.
+themes.example.org {
+    handle_path /clockmods/* {
+        reverse_proxy 127.0.0.1:8765
+    }
+    handle_path /calendarmods/* {
+        reverse_proxy 127.0.0.1:8766
+    }
+    respond 404
+}
+
+# Optional private management domain. Replace the allowlist before enabling.
+ops.example.org {
+    @blocked not remote_ip 127.0.0.1 192.0.2.2
+    respond @blocked 403
+    reverse_proxy 127.0.0.1:8780
+}

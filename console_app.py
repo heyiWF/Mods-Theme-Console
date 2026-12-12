@@ -1,0 +1,405 @@
+"""Unified operations UI. Client traffic goes to the two independent read-only APIs."""
+import hashlib
+import hmac
+import io
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+from collections import Counter, defaultdict
+from contextlib import closing, contextmanager
+from datetime import timedelta
+from pathlib import Path
+
+from flask import (Flask, abort, flash, g, redirect, render_template, request, send_file,
+                   session, url_for)
+from fontTools.ttLib import TTFont
+from PIL import Image
+from werkzeug.security import check_password_hash
+
+from vendor.clockmods import service as clock
+from vendor.calendarmods import service as calendar
+
+SERVICES = {"clockmods": clock, "calendarmods": calendar}
+NAMES = {"clockmods": "ClockMods", "calendarmods": "CalendarMods"}
+STATES = {"draft": "草稿", "pending": "待审核", "approved": "待上架", "rejected": "已驳回",
+          "live": "已上架", "hidden": "已下架"}
+ACTIONS = {"save": "保存草稿", "submit": "提交审核", "approve": "通过审核", "reject": "驳回",
+           "publish": "上架", "withdraw": "下架", "relist": "重新上架", "discard": "删除草稿"}
+TRANSITIONS = {
+    "submit": ({"draft", "rejected"}, "pending", "editor"),
+    "approve": ({"pending"}, "approved", "reviewer"),
+    "reject": ({"pending", "approved"}, "rejected", "reviewer"),
+    "publish": ({"approved"}, "published", "reviewer"),
+    "discard": ({"draft", "rejected"}, "discarded", "editor"),
+}
+ROOT = Path(__file__).resolve().parent
+
+
+def read_json(raw):
+    try:
+        return json.loads(raw, object_pairs_hook=clock.unique)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ValueError("请检查 JSON 格式和重复字段") from exc
+
+
+@contextmanager
+def connect(path, write=False):
+    with closing(sqlite3.connect(path, timeout=15)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        yield db
+
+
+def inspect_files(files):
+    for key, data in files.items():
+        try:
+            if key == "image":
+                with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
+                    if image.width * image.height > 64_000_000:
+                        raise ValueError("图片不能超过 6400 万像素")
+                    image.verify()
+            else:
+                with TTFont(io.BytesIO(data)) as font:
+                    if not font.getBestCmap():
+                        raise ValueError("字体缺少字符映射")
+        except Exception as exc:
+            raise ValueError(f"素材 {key} 无法解析，请检查格式或尺寸") from exc
+
+
+def audit(db, action, theme_id, version, note=""):
+    db.execute("INSERT INTO moderation(actor,action,theme_id,version,note) VALUES(?,?,?,?,?)",
+               (g.user, action, theme_id, version, note))
+
+
+def record(row, product, state):
+    return dict(product=product, state=state, theme=read_json(row["manifest"]), updated=row["updated"],
+                number=row["number"], note=row["note"], token=row["token"])
+
+
+def list_records(db, product):
+    drafts = db.execute("""SELECT * FROM drafts WHERE state NOT IN ('published','discarded')""")
+    result = [record(row, product, row["state"]) for row in drafts]
+    live = db.execute("""SELECT r.manifest,t.listed,r.published_at AS updated, 0 AS number,
+                         '' AS note,r.version AS token FROM themes t JOIN releases r
+                         ON r.id=t.id AND r.version=t.version""")
+    result.extend(record(row, product, "live" if row["listed"] else "hidden") for row in live)
+    return result
+
+
+def draft(db, number, token=None):
+    row = db.execute("SELECT * FROM drafts WHERE number=?", (number,)).fetchone()
+    if row is None:
+        abort(404)
+    if token is not None and str(row["token"]) != token:
+        raise ValueError("草稿已被其他人修改，请刷新后再操作")
+    return row
+
+
+def staged_files(db, number):
+    return {row["slot"]: row["data"] for row in
+            db.execute("SELECT slot,data FROM draft_files WHERE number=?", (number,))}
+
+
+def release(db, key, version):
+    row = db.execute("SELECT * FROM releases WHERE id=? AND version=?", (key, version)).fetchone()
+    if row is None:
+        abort(404)
+    return row
+
+
+def published_files(db, row):
+    return {slot: db.execute("SELECT bytes FROM assets WHERE sha256=?", (meta["sha256"],)).fetchone()[0]
+            for slot, meta in read_json(row["assets"]).items()}
+
+
+def check_version(db, m):
+    current = db.execute("SELECT version,renderer FROM themes WHERE id=?", (m["id"],)).fetchone()
+    if current and (current["version"] >= m["version"] or current["renderer"] != m["renderer"]):
+        raise ValueError("同一主题须保留原模板，版本号必须高于当前线上版本")
+
+
+def save(db, service):
+    m = read_json(request.form["manifest"])
+    slots = service.validate(m)
+    check_version(db, m)
+    number = int(request.form.get("number", 0))
+    previous = {}
+    if number:
+        row = draft(db, number, request.form["token"])
+        if row["state"] not in {"draft", "rejected"}:
+            raise ValueError("只有草稿或已驳回版本允许编辑")
+        previous = staged_files(db, number)
+    elif request.form.get("source"):
+        source = release(db, request.form["source"], int(request.form["source_version"]))
+        previous = published_files(db, source)
+    files = {}
+    for key, limit in slots.items():
+        upload = request.files.get(key)
+        if upload and upload.filename:
+            files[key] = upload.stream.read(limit + 1)
+        elif key in previous:
+            files[key] = previous[key]
+        else:
+            raise ValueError(f"请上传 {key} 对应的文件")
+    if any(file.filename and key not in slots for key, file in request.files.items()):
+        raise ValueError("上传的资源与主题声明不一致")
+    service.inspect_package(m, files)
+    inspect_files(files)
+    payload = service.encode(m)
+    if number:
+        db.execute("""UPDATE drafts SET state='draft', manifest=?, actor=?, token=token+1,
+                      updated=CURRENT_TIMESTAMP WHERE number=?""", (payload, g.user, number))
+        db.execute("DELETE FROM draft_files WHERE number=?", (number,))
+    else:
+        number = db.execute("INSERT INTO drafts(manifest,actor) VALUES(?,?)", (payload, g.user)).lastrowid
+    db.executemany("INSERT INTO draft_files VALUES(?,?,?)",
+                   [(number, key, data) for key, data in files.items()])
+    audit(db, "save", m["id"], m["version"])
+    return number
+
+
+def moderate(db, service, number, action, token, note):
+    if action not in TRANSITIONS:
+        abort(404)
+    allowed, target, role = TRANSITIONS[action]
+    require_role(role)
+    row = draft(db, number, token)
+    if row["state"] not in allowed:
+        raise ValueError("流程状态已变化，请刷新后重试")
+    if action == "reject" and not note:
+        raise ValueError("驳回时请填写原因")
+    m = read_json(row["manifest"])
+    if action in {"submit", "approve", "publish"}:
+        check_version(db, m)
+    if action == "publish":
+        service.publish(db, m, staged_files(db, number))
+    if action in {"discard", "publish"}:
+        db.execute("DELETE FROM draft_files WHERE number=?", (number,))
+    db.execute("""UPDATE drafts SET state=?,note=?,token=token+1,updated=CURRENT_TIMESTAMP
+                  WHERE number=?""", (target, note, number))
+    audit(db, action, m["id"], m["version"], note)
+
+
+def require_role(role):
+    if g.role not in (role, "admin"):
+        abort(403)
+
+
+def create_app(state, paths, secure=False):
+    state = Path(state)
+    app = Flask(__name__)
+    app.json.ensure_ascii = False
+    app.config.update(SECRET_KEY=(state / "secret").read_bytes(), MAX_CONTENT_LENGTH=42 * 1024 * 1024,
+                      SESSION_COOKIE_NAME="mods_ops", SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_SECURE=secure,
+                      PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
+    for product, service in SERVICES.items():
+        service.initialize(paths[product])
+        with closing(sqlite3.connect(paths[product])) as db:
+            db.executescript((ROOT / "ops.sql").read_text(encoding="utf8"))
+    attempts = defaultdict(list)
+    lock = threading.Lock()
+
+    @app.before_request
+    def identify():
+        if request.endpoint in ("static", "health"):
+            return
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(32)
+        if request.method == "POST" and not hmac.compare_digest(
+                request.form.get("csrf", "").encode(), session["csrf"].encode()):
+            abort(403)
+        users = json.loads((state / "users.json").read_text(encoding="utf8"))
+        g.user = session.get("user")
+        identity = users.get(g.user)
+        g.role = identity["role"] if identity and session.get("stamp") == identity["stamp"] else None
+        g.users = users
+        if request.endpoint != "login" and not g.role:
+            return redirect(url_for("login"))
+        product = (request.view_args or {}).get("product")
+        if product and product not in SERVICES:
+            abort(404)
+
+    @app.after_request
+    def protect(response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'; "
+            "form-action 'self'; base-uri 'none'; object-src 'none'")
+        return response
+
+    @app.context_processor
+    def globals_for_pages():
+        return dict(names=NAMES, states=STATES, actions=ACTIONS,
+                    can_edit=g.role in ("admin", "editor"), can_review=g.role in ("admin", "reviewer"))
+
+    @app.get("/health")
+    def health():
+        for path in paths.values():
+            with connect(path) as db:
+                db.execute("SELECT revision FROM catalog").fetchone()
+        return {"status": "ok"}
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            name = request.form["username"].strip()
+            remote = request.remote_addr
+            now = time.monotonic()
+            with lock:
+                attempts[remote] = [t for t in attempts[remote] if now - t < 60]
+                if len(attempts[remote]) >= 10:
+                    abort(429)
+                attempts[remote].append(now)
+            user = g.users.get(name)
+            if user and check_password_hash(user["hash"], request.form["password"]):
+                session.clear()
+                session.update(user=name, stamp=user["stamp"], csrf=secrets.token_urlsafe(32))
+                session.permanent = True
+                with lock:
+                    attempts.pop(remote, None)
+                return redirect(url_for("home"))
+            flash("账号或密码不正确", "error")
+        return render_template("login.html")
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.get("/")
+    def home():
+        rows, revisions = [], {}
+        for product, path in paths.items():
+            with connect(path) as db:
+                rows.extend(list_records(db, product))
+                revisions[product] = db.execute("SELECT revision FROM catalog").fetchone()[0]
+        product = request.args.get("product", "")
+        status = request.args.get("status", "")
+        query = request.args.get("q", "").strip().casefold()
+        if product:
+            rows = [r for r in rows if r["product"] == product]
+        counts = Counter(r["state"] for r in rows)
+        rows = [r for r in rows if (not status or r["state"] == status)
+                and query in " ".join(r["theme"][k] for k in ("title", "author", "id", "renderer")).casefold()]
+        rows.sort(key=lambda row: row["updated"], reverse=True)
+        page = max(1, request.args.get("page", 1, type=int))
+        return render_template("index.html", rows=rows[(page-1)*18:page*18], counts=counts,
+                               total=len(rows), page=page, revisions=revisions, product=product, status=status)
+
+    @app.get("/audit")
+    def audit_page():
+        entries = []
+        for product, path in paths.items():
+            with connect(path) as db:
+                entries.extend(dict(row, product=product) for row in db.execute(
+                    "SELECT * FROM moderation ORDER BY seq DESC LIMIT 200"))
+        entries.sort(key=lambda entry: entry["seq"], reverse=True)
+        entries.sort(key=lambda entry: entry["created"], reverse=True)
+        return render_template("audit.html", entries=entries[:200])
+
+    @app.get("/<product>/edit")
+    def editor(product):
+        require_role("editor")
+        number = request.args.get("number", 0, type=int)
+        source = request.args.get("source", "")
+        version = request.args.get("version", 0, type=int)
+        token, slots, m = 0, [], None
+        with connect(paths[product]) as db:
+            if number:
+                row = draft(db, number)
+                if row["state"] not in ("draft", "rejected"):
+                    abort(409)
+                token, m = row["token"], read_json(row["manifest"])
+                slots = [r[0] for r in db.execute("SELECT slot FROM draft_files WHERE number=?", (number,))]
+            elif source:
+                row = release(db, source, version)
+                m = read_json(row["manifest"])
+                slots = list(read_json(row["assets"]))
+                m["version"] = db.execute("SELECT version FROM themes WHERE id=?", (source,)).fetchone()[0] + 1
+        return render_template("editor.html", product=product, number=number, token=token, theme=m,
+                               slots=slots, source=source, source_version=version)
+
+    @app.post("/<product>/save")
+    def save_page(product):
+        require_role("editor")
+        try:
+            with connect(paths[product], True) as db:
+                number = save(db, SERVICES[product])
+            return {"url": url_for("detail", product=product, number=number)}
+        except (ValueError, TypeError, KeyError, OverflowError, sqlite3.IntegrityError) as exc:
+            return {"error": str(exc)}, 400
+
+    @app.get("/<product>/draft/<int:number>")
+    def detail(product, number):
+        with connect(paths[product]) as db:
+            row = draft(db, number)
+            m = read_json(row["manifest"])
+            files = staged_files(db, number)
+            slots = {key: dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+                     for key, data in files.items()}
+            previous = db.execute("SELECT manifest FROM releases WHERE id=? ORDER BY version DESC LIMIT 1",
+                                  (m["id"],)).fetchone()
+            return render_template("detail.html", product=product, theme=m, row=row, slots=slots,
+                                   previous=read_json(previous[0]) if previous else None)
+
+    @app.get("/<product>/draft/<int:number>/image")
+    def preview(product, number):
+        with connect(paths[product]) as db:
+            data = db.execute("SELECT data FROM draft_files WHERE number=? AND slot='image'", (number,)).fetchone()
+            if data is None:
+                abort(404)
+            return send_file(io.BytesIO(data[0]), mimetype=Image.open(io.BytesIO(data[0])).get_format_mimetype())
+
+    @app.post("/<product>/draft/<int:number>/<action>")
+    def transition(product, number, action):
+        try:
+            with connect(paths[product], True) as db:
+                moderate(db, SERVICES[product], number, action, request.form["token"], request.form.get("note", "").strip()[:500])
+            flash(ACTIONS[action] + "成功")
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("detail", product=product, number=number))
+        return redirect(url_for("home"))
+
+    @app.get("/<product>/history/<key>")
+    def history(product, key):
+        with connect(paths[product]) as db:
+            records = db.execute("SELECT * FROM releases WHERE id=? ORDER BY version DESC", (key,)).fetchall()
+            if not records:
+                abort(404)
+            return render_template("history.html", product=product, key=key,
+                                   versions=[(read_json(r["manifest"]), r["published_at"], read_json(r["assets"])) for r in records])
+
+    @app.post("/<product>/visibility/<key>/<action>")
+    def visibility(product, key, action):
+        require_role("reviewer")
+        if action not in ("withdraw", "relist"):
+            abort(404)
+        try:
+            with connect(paths[product], True) as db:
+                row = db.execute("SELECT version FROM themes WHERE id=?", (key,)).fetchone()
+                if not row or str(row["version"]) != request.form["token"]:
+                    raise ValueError("线上版本已变更，请重新确认")
+                SERVICES[product].visibility(db, key, action == "relist")
+                audit(db, action, key, row["version"])
+            flash(ACTIONS[action] + "成功")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("home"))
+    return app
+
+
+if __name__ == "__main__":
+    from waitress import serve
+    serve(create_app(os.getenv("OPS_STATE", "/data/ops"),
+                     {"clockmods": os.getenv("CLOCK_DB", "/data/clock/themes.sqlite3"),
+                      "calendarmods": os.getenv("CALENDAR_DB", "/data/calendar/themes.sqlite3")},
+                     secure=os.getenv("COOKIE_SECURE", "0") == "1"),
+          host=os.getenv("BIND", "127.0.0.1"), port=8780, max_request_body_size=43*1024*1024,
+          expose_tracebacks=False, threads=4)

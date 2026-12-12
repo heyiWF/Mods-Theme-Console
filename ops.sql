@@ -1,0 +1,24 @@
+CREATE TABLE IF NOT EXISTS drafts (
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    manifest BLOB NOT NULL,
+    state TEXT NOT NULL DEFAULT 'draft',
+    actor TEXT NOT NULL,
+    token INTEGER NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT '',
+    updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS draft_files (
+    number INTEGER NOT NULL REFERENCES drafts(number),
+    slot TEXT NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY(number,slot)
+);
+CREATE TABLE IF NOT EXISTS moderation (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    theme_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
