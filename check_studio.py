@@ -1,11 +1,12 @@
 """Browser regression for a disposable Compose stack, after check_stack.py."""
 import os
+import re
 import secrets
 import json
 import hashlib
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from check_stack import BASE, API, catalog
 
 
@@ -68,6 +69,22 @@ RENDER_CHECK = r"""async () => {
     }
     return [Object.keys(components).length,count];
 }"""
+
+
+def verify_playback(canvas):
+    # Sample rendered frames directly. The viewer forbids page-side eval,
+    # which wait_for_function uses for polling on some Chromium versions.
+    samples = canvas.evaluate("""c => new Promise(resolve => {
+        const colors = new Set(), end = performance.now() + 12000;
+        function sample() {
+            const red = c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data[0];
+            if (red < 160) colors.add(red);
+            if (colors.size >= 3 || performance.now() >= end) resolve([...colors]);
+            else requestAnimationFrame(sample);
+        }
+        sample();
+    })""")
+    assert len(samples) >= 3, samples
 
 
 def login(browser, username, password, errors):
@@ -169,13 +186,7 @@ def main():
                 # A tiny VP8 fixture cycles four solid colors, one frame every 200 ms.
                 owner.locator("#files").set_input_files(Path("tests/colors.webm"))
                 owner.locator(".asset").first.wait_for()
-                owner.wait_for_function("""() => {
-                    const c = document.querySelector('#canvas');
-                    const pixel = c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data[0];
-                    if (pixel === 204 || pixel > 160) return false;
-                    window.frameSamples ??= new Set();
-                    return window.frameSamples.add(pixel).size >= 3;
-                }""")
+                verify_playback(owner.locator("#canvas"))
             if kind == "pro":
                 owner.locator("#files").set_input_files(Path("test-results/studio-clock.png"))
                 owner.locator(".asset").first.wait_for()
@@ -190,14 +201,9 @@ def main():
                 preview.on("pageerror", lambda exc: errors.append(str(exc)))
                 preview.goto(BASE + "/static/player.html?kind=" + kind)
                 preview.set_input_files("#open", bundle.value.path())
-                preview.wait_for_function("document.querySelector('#presets').value === ''")
+                expect(preview.locator("#presets")).to_have_value("", timeout=20000)
                 if kind == "calendar":
-                    preview.wait_for_function("""() => {
-                        const c = document.querySelector('#screen');
-                        const red = c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data[0];
-                        window.red ??= new Set();
-                        return red < 160 && window.red.add(red).size >= 3;
-                    }""")
+                    verify_playback(preview.locator("#screen"))
                 else:
                     preview.locator("#screen[data-engine]").wait_for()
                 preview.locator("#freeze").click()
@@ -205,7 +211,7 @@ def main():
                 damaged[-1] ^= 1
                 preview.set_input_files("#open", dict(name="corrupt.mods", mimeType="application/octet-stream",
                                                        buffer=bytes(damaged)))
-                preview.wait_for_function("/摘要|Cannot open/.test(document.querySelector('#info').textContent)")
+                expect(preview.locator("#info")).to_contain_text(re.compile("摘要|Cannot open"))
                 preview.close()
             owner.screenshot(path="test-results/studio-"+kind+".png")
             owner.locator("#submit").click()
