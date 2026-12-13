@@ -17,7 +17,7 @@ MEDIA_LIMIT = 80 * 1024 * 1024
 LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
     points sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight wrap
-    effect backdrop tint vibrancy rim bend thickness light
+    effect backdrop tint vibrancy rim bend thickness light optics dispersion fresnel depth magnify
     component variant ink onColor icon state value index bind""".split())
 
 MATERIAL = set("button fab chip badge switch check radio slider meter spinner tabs nav card list input banner".split())
@@ -28,7 +28,16 @@ EFFECTS = {"backdrop":(0,64), "vibrancy":(0,240), "rim":(0,100), "bend":(0,48),
            "thickness":(1,80), "light":(-180,180), "tint":(0,100)}
 
 
+OPTICS = {"dispersion": (0, 100), "fresnel": (0, 100), "depth": (0, 100), "magnify": (100, 135)}
+
+
 def validate_style(layer):
+    if "optics" in layer or OPTICS.keys() & layer.keys():
+        require(layer.get("effect") == "liquid" and type(layer.get("optics")) is int
+                and layer["optics"] == 2, "不支持的折射模型")
+        for prop, bounds in OPTICS.items():
+            if prop in layer:
+                require(number(layer[prop], *bounds), "折射参数超出范围")
     if "effect" in layer or any(key in layer for key in EFFECTS):
         require(layer["kind"] in ("rect","ellipse"), "仅矩形与椭圆可使用背景材质")
         require(layer.get("effect") in ("none","blur","frost","liquid"),"不支持的材质")

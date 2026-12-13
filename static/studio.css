@@ -74,3 +74,15 @@ body.preview{grid-template-columns:1fr}body.preview aside,body.preview #overlay,
 #inspector section h3{font-size:13px}
 #inspector .pair{gap:10px}
 @media(max-width:1060px){.widgets canvas{width:46px}.optics button{font-size:10px}}
+
+#engine{font-size:11px;color:#645999}
+.finishes{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.finishes button{background:linear-gradient(120deg,#e1f6fc,#ece9ff);color:#413882;padding:8px 2px}
+.finishes button:hover{box-shadow:inset 0 0 0 1px var(--brand)}
+
+#modal:has(.comparison){width:min(840px,94vw)}
+.comparison{position:relative;overflow:hidden;touch-action:none;cursor:ew-resize;margin:0 auto;border-radius:12px}
+.divider{position:absolute;top:0;bottom:0;width:2px;background:white;box-shadow:0 0 4px #171450}
+.divider:after{content:'↔';position:absolute;top:50%;transform:translate(-50%,-50%);background:white;box-shadow:0 2px 6px #110d3338;border-radius:20px;padding:4px 7px}
+.split-labels{display:flex;align-items:center;justify-content:space-between;margin:6px 0 12px}
+.wipe{display:block;width:100%;padding:0;margin:16px 0}

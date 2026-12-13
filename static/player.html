@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:; font-src blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Mods Studio</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.45 system-ui,sans-serif;color:#f2f3ff;background:#10111a;color-scheme:dark}
+body{display:flex;flex-direction:column;margin:0;height:100vh;height:100dvh;overflow:hidden}
+header,footer{padding:12px;display:flex;align-items:center;gap:8px;background:#1c1e2b}
+header{justify-content:space-between}header b,label{white-space:nowrap}select{min-width:0;flex-shrink:1}label{flex-shrink:0}
+b{letter-spacing:.04em;font-size:15px}
+select,label,button{font:inherit;border:0;border-radius:10px;background:#303247;color:inherit;padding:9px}
+label{position:relative;overflow:hidden;background:#6956ed;font-weight:600}
+label input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+select{max-width:43vw}
+main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+canvas{display:block;max-height:100%;max-width:100%;touch-action:none;box-shadow:0 2px 28px #0006}
+footer{justify-content:space-between;color:#cdd1f0;font-size:12px}
+output{overflow-wrap:anywhere}
+button{flex-shrink:0}
+@media(max-height:480px){body{display:grid;grid-template-columns:155px 1fr;grid-template-rows:1fr auto}header,footer{flex-flow:column;justify-content:center}main{grid-row:1/3;grid-column:2}select{max-width:100%}}
+</style>
+<script type="module" src="./player.js"></script>
+</head>
+<body>
+<header><b>Mods Studio</b><select id="presets" aria-label="模板"></select><label id="pick"><span>打开文件</span><input type="file" id="open"></label></header>
+<main><canvas id="screen" width="360" height="800"></canvas></main>
+<footer><output id="info">正在初始化…</output><button id="layout">设备比例</button><button id="freeze">定格</button></footer>
+</body></html>

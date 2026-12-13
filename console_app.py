@@ -247,6 +247,9 @@ def create_app(state, paths, secure=False):
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'; "
             "form-action 'self'; base-uri 'none'; object-src 'none'")
+        # Only the offline viewer plays verified files from object URLs.
+        if request.endpoint == "static" and request.view_args.get("filename") == "player.html":
+            response.headers["Content-Security-Policy"] += "; media-src blob:"
         return response
 
     @app.context_processor

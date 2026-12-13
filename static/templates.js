@@ -61,7 +61,7 @@ export function starter(kind,key) {
     orb(-140,492,424,264,"#155b8f",{gradient:"#241952",angle:40,rotation:27,blur:18});
     for(let i=0;i<4;i++)add("ring","光晕",-78+i*8,174+i*8,530-i*16,306-i*16,white,
       {strokeWidth:.7,rotation:-36,opacity:.18+i*.05});
-    panel("liquid",20,170,320,206,48,"#111833",{tint:37,bend:16,thickness:19,shadow:16});
+    panel("liquid",20,170,320,206,48,"#111833",{tint:33,bend:24,thickness:27,dispersion:42,fresnel:60,shadow:16});
     panel("frost",29,556,302,106,32,"#10132c",{tint:54});
     centered("A U R O R A    /    0 1",75,11,white,{weight:600,spacing:1});
     date("M 月 d 日     EEEE",202,16,white,{weight:600});
@@ -169,7 +169,7 @@ export function starter(kind,key) {
     for(let i=0;i<4;i++)add("ring","潮痕",22-i*34,113-i*34,316+i*68,316+i*68,accent,{opacity:.26-i*.046,strokeWidth:.9});
     orb(89,173,182,182,"#edfff4",{gradient:"#48a2be",angle:78});
     orb(139,144,160,174,"#114c60",{gradient:"#509eab",angle:35,opacity:.85});
-    panel("liquid",21,365,318,265,38,"#083643",{tint:50,thickness:17,shadow:12});
+    panel("liquid",21,365,318,265,38,"#083643",{tint:48,thickness:20,dispersion:32,shadow:12});
     panel("frost",50,688,260,57,29,"#01333b",{tint:32});
     header("L U N A   /   月 相",white);
     date("{月相}",111,17,white);

@@ -59,6 +59,53 @@ upgrade 在更新代码前备份。若网络不可用，先保留备份和运行
 
 ![调整玻璃参数](docs/studio-lens.png)
 
+### 增强折射与材质对照
+
+新建液态玻璃默认采用增强折射。已有设计中没有 `optics` 的液态玻璃继续使用经典算法。选中图层后，在「背景材质」中点击「启用增强折射」或「切回经典折射」。切回经典会移除新版专属参数，可立即撤销。切换预设保留填充、着色强度和光线角度。
+
+| 预设 | 适用场景 | 调整建议 |
+| --- | --- | --- |
+| 清透 | 文字下方的面板 | 保持 100% 放大，减小色散，检查浅色背景下的对比度 |
+| 棱镜 | 线条、图案、彩色背景 | 用高对比纹理观察色边，增大折射位移会同时增大分色距离 |
+| 透镜 | 放大局部插画 | 调整中心放大和径向深度，把文字移到玻璃上层 |
+
+选择「材质对照」，拖动分隔线或用方向键调整滑杆。两侧以相同时间、设备和图层顺序取样。左侧可以隐藏当前层查看原始背景，也可选经典折射。右侧使用当前配置。对照不会修改作品。底栏显示当前增强折射使用的 WebGL 2 或 Canvas 2D 路径。
+
+![同一帧中比较经典与增强折射](docs/studio-compare.png)
+
+`optics: 2` 的液态玻璃以圆弧截面计算边缘位移，沿法线调整红蓝通道采样位置，并用近似菲涅尔项和方向光模拟反射。矩形以圆角距离场计算边缘方向，椭圆用隐式曲线梯度。光线、色散和放大是视觉设计参数，不是实测光学常数。建议用有细线的背景观察效果。大面积纯色上仅边缘高光较明显。
+
+- `dispersion` 为 0–100。0 关闭色散，100 时红、蓝采样点分别向绿通道两侧偏移当前折射距离的 20%。
+- `fresnel` 为 0–100，控制斜视边缘处的反射强度。方向高光另由 `rim` 控制。
+- `depth` 为 0–100，控制法线向中心径向方向混合的程度。
+- `magnify` 为 100–135%，影响玻璃下的画面，不改变上层字号。
+
+### 将设计带到 Android 离线预览
+
+1. 在面板中点「导出 → 离线预览包 .mods」。预览包带有全部图层和被引用的原始素材，包含隐藏层。导出前检查图片、字体和视频的授权，避免分享私人素材。
+2. 复制文件到设备。ClockMods Ultimate 和 Ultimate Compose 在时钟或日历主题商店中点「预览」，CalendarMods Pro 在主题商店中点「预览」。用「打开文件」选择刚才的文件。没有外部素材的图层 JSON 也可直接打开。也能在本机或 HTTPS 面板下用浏览器打开 `/static/player.html`，文件留在设备上。
+3. 默认按原画板显示。点「设备比例」检查当前屏幕长宽比，点「定格」暂停时间与视频。可试用开关、滑杆、导航和分段按钮。选择另一套模板或退出预览会丢弃临时状态，不改动现用主题。
+4. 预览器使用应用内置的 WebView 模块、Tyme 快照和着色器，禁止 WebView 联网和页面跳转，没有 JavaScript 原生接口。文件只携带数据，不接收脚本或外部资源地址。WebGL 2 不可用时用 CPU 参考算法。预览上限为 420 万像素和单边 4096 像素，超出时等比降低采样密度。图片和视频首帧合计解码面积超过 3200 万像素时会拒绝打开。设备字体、WebView、色彩管理和视频解码能力仍可能造成差异。
+5. Android 主题商店默认离线。预览不会安装主题，不会把项目上传到服务器。原生时钟、日历和桌面小组件的兼容模板仍只读取其支持的字段。上架后，完整设计保存在下文的版本化接口。
+
+`.mods` 首部依次是 8 字节 ASCII `MODS/1\r\n`、4 字节小端无符号 JSON 长度、UTF-8 JSON（`doc`、`kind`、`resources`），然后按小写 SHA-256 字典序拼接素材。每项记录 MIME 与字节数。资源最多 80 个、合计不超过 80 MiB，元数据最多 1 MiB。解析时检查版本、尺寸、参数范围、资源长度和摘要。素材摘要只检测完整性，不代表作者身份。打开失败时保留上一份预览。
+
+### 维护跨端一致性
+
+网页与三个 Android 分支使用同一份绘制模块。修改后在面板仓库运行以下命令，路径填已有预览器的 Android 源码目录。脚本使用 Node.js 18+，不访问网络，不安装依赖，也不会复制账号、数据库或运营页面。
+
+```sh
+node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
+node sync-player.mjs --write ../clock-ultimate ../clock-compose ../calendar-pro
+node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
+```
+
+`--check` 返回非零表示有差异。检查后用 `--write` 同步固定清单内的文件，再重新构建 APK。客户端渲染器随 APK 更新，主题数据可以单独更换。为每个分支保留 `org.mods.themes.StudioAcceptance` 仪器测试。指定 `clockmods.testRunner` 或 `calendarmods.testRunner` 选择该测试，传入 `kind` 为 clock、calendar 或 pro。默认测试不写入主题库。额外传入 `interactive=true` 时可在系统选择器中手动检验离线包。
+
+网页 CI 和 Android 验收共用 `tests/studio-test.js`。固定样图剔除了字体和动态内容，在 360 × 800 画板的 35 处检查玻璃与背景的 RGB 值，并比较四种几何设置下 WebGL 2 与参考渲染器的像素。更改算法或样图时先检查视觉结果，再考虑调整基准。单个通道误差上限为 12，平均误差上限为 3。此检查不覆盖所有显卡和设备字体。
+
+增强算法移植和修改了 [Kyant 的圆角距离场与圆弧透镜](https://github.com/Kyant0/AndroidLiquidGlass/blob/28df770f7a7b4e5aec58b3a27e4e242c72739625/backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt)，并参考 [LiquidGlass 的色散处理](https://github.com/Abdullajon1881/LiquidGlass/blob/72ad05c49628ea2270116b2943629cd81c0cc496/liquidglass-core/src/main/kotlin/dev/liquidglass/core/LiquidGlassShaders.kt) 和 [StarKnightt 的 WebGL 折射和反射](https://github.com/StarKnightt/liquid-glass/blob/5ed54a1a2c38390034121a79e1b81afeaf709e53/src/components/ui/liquid-glass.tsx)。固定版本、修改说明和许可随预览器分发，见 [来源和声明](static/GLASS-NOTICES.txt) 与 [Apache 2.0](static/GLASS-APACHE.txt)。
+
 ### Material 风格组件
 
 从左侧「组件」分类拖入。可选按钮、悬浮按钮、筛选标签、徽标、开关、复选框、单选框、滑杆、线性进度、环形进度、分段按钮、导航栏、卡片、列表项、输入框和消息条。右侧按所选组件显示颜色、图标、文字、字重、初始选中状态或固定进度等属性。卡片和列表项用换行区分主副标题，分段按钮和导航栏用 `|` 分隔至多五个选项，序号从 0 开始。
@@ -67,7 +114,7 @@ upgrade 在更新代码前备份。若网络不可用，先保留备份和运行
 
 ### 设计数据与兼容
 
-画板仍为 schema 1。首次保存会把模板展开为独立图层。后续模板改版不会替换已保存的作品。版式与多媒体、材质和组件都随审核快照发布。现有 Android 客户端默认离线，原生兼容模板只使用下文列出的基础样式，暂不渲染这些自由图层。
+画板仍为 schema 1。首次保存会把模板展开为独立图层。后续模板改版不会替换已保存的作品。版式与多媒体、材质和组件都随审核快照发布。现有 Android 客户端默认离线，原生兼容模板只使用下文列出的基础样式，完整画板可在「预览」中离线打开。
 
 | 图层参数 | 含义与边界 |
 | --- | --- |
@@ -82,7 +129,7 @@ upgrade 在更新代码前备份。若网络不可用，先保留备份和运行
 
 ### 设计参考
 
-时钟的高对比刻度与强调色参考 [Tonmoy Das 的 World Clock](https://dribbble.com/shots/27328366-World-Clock-Mobile-App-UI-Time-Alarm-Smart-Timer)，月历留白和选中状态参考 [Cadence](https://dribbble.com/shots/27655787-Cadence-Calendar-App-UI)。组件分类参考 [Android Material 组件](https://developer.android.com/develop/ui/compose/components)，玻璃层次参考 [Apple Materials](https://developer.apple.com/design/human-interface-guidelines/materials)。文档、渲染和编辑交互分离的思路参考 [Vextra 公开副本](https://github.com/zrx-hub/vextra) 与 [Vextra Core](https://github.com/zrx-hub/vextra-core) 的结构说明。画板代码、图形和模板独立实现，未引入 Vextra 源码、外部设计稿或联网资源。
+时钟的高对比刻度与强调色参考 [Tonmoy Das 的 World Clock](https://dribbble.com/shots/27328366-World-Clock-Mobile-App-UI-Time-Alarm-Smart-Timer)，月历留白和选中状态参考 [Cadence](https://dribbble.com/shots/27655787-Cadence-Calendar-App-UI)。组件分类参考 [Android Material 组件](https://developer.android.com/develop/ui/compose/components)，玻璃层次参考 [Apple Materials](https://developer.apple.com/design/human-interface-guidelines/materials)。文档、渲染和编辑交互分离的思路参考 [Vextra 公开副本](https://github.com/zrx-hub/vextra) 与 [Vextra Core](https://github.com/zrx-hub/vextra-core) 的结构说明。模板与图形独立设计，增强折射的参考实现见上文，未引入 Vextra 源码、外部设计稿或联网资源。
 
 ## 快捷键
 

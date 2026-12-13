@@ -87,7 +87,13 @@ def main():
         raise SystemExit("Only for a disposable GitHub Actions runner")
     errors = []
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(args=["--enable-unsafe-swiftshader"])
+        sample = browser.new_page()
+        sample.goto(BASE + "/static/player.html?kind=clock")
+        sample.evaluate(Path("tests/studio-test.js").read_text(encoding="utf-8"))
+        result = sample.evaluate("window.studioResult")
+        assert result[0] == "PASS" and result[1][0] == "WebGL 2", result
+        sample.close()
         admin = login(browser, "admin", os.environ["OPS_BOOTSTRAP_PASSWORD"], errors)
         admin.goto(BASE + "/users")
         password = secrets.token_urlsafe(24)
@@ -123,6 +129,16 @@ def main():
                 owner.locator("#undo").click()
                 owner.locator("[data-section=surfaces]").click()
                 owner.locator("[data-key=liquid]").click()
+                owner.locator("[data-action=toggle-optics]").click()
+                assert not owner.locator("[data-prop=dispersion]").count()
+                owner.locator("[data-action=toggle-optics]").click()
+                owner.locator("[data-finish=棱镜]").click()
+                owner.locator("[data-prop=dispersion]").fill("68")
+                owner.locator("#compare-glass").click()
+                owner.locator(".split-labels select").select_option("classic")
+                owner.locator(".wipe").fill("36")
+                assert owner.locator(".comparison canvas").count() == 3
+                owner.locator("button.close").click()
                 owner.locator("[data-prop=bend]").fill("26")
                 owner.locator("[data-section=elements]").click()
                 owner.locator("[data-key=spinner]").click()
@@ -163,8 +179,34 @@ def main():
             if kind == "pro":
                 owner.locator("#files").set_input_files(Path("test-results/studio-clock.png"))
                 owner.locator(".asset").first.wait_for()
+            if kind in ("calendar", "pro"):
                 owner.locator("#save").click()
                 owner.locator("#state").filter(has_text="已保存").wait_for()
+                owner.locator("#export").click()
+                with owner.expect_download() as bundle:
+                    owner.locator("#bundle").click()
+                owner.locator("button.close").click()
+                preview = browser.new_page()
+                preview.on("pageerror", lambda exc: errors.append(str(exc)))
+                preview.goto(BASE + "/static/player.html?kind=" + kind)
+                preview.set_input_files("#open", bundle.value.path())
+                preview.wait_for_function("document.querySelector('#presets').value === ''")
+                if kind == "calendar":
+                    preview.wait_for_function("""() => {
+                        const c = document.querySelector('#screen');
+                        const red = c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data[0];
+                        window.red ??= new Set();
+                        return red < 160 && window.red.add(red).size >= 3;
+                    }""")
+                else:
+                    preview.locator("#screen[data-engine]").wait_for()
+                preview.locator("#freeze").click()
+                damaged = bytearray(bundle.value.path().read_bytes())
+                damaged[-1] ^= 1
+                preview.set_input_files("#open", dict(name="corrupt.mods", mimeType="application/octet-stream",
+                                                       buffer=bytes(damaged)))
+                preview.wait_for_function("/摘要|Cannot open/.test(document.querySelector('#info').textContent)")
+                preview.close()
             owner.screenshot(path="test-results/studio-"+kind+".png")
             owner.locator("#submit").click()
             owner.get_by_role("button",name="确认提交").click()
@@ -189,7 +231,8 @@ def main():
             doc = json.loads(response.body())
             if kind == "clock":
                 assert any(l.get("sides") == 7 for l in doc["layers"])
-                assert any(l.get("effect") == "liquid" and l["bend"] == 26 for l in doc["layers"])
+                assert any(l.get("effect") == "liquid" and l.get("optics") == 2 and l["bend"] == 26
+                           and l["dispersion"] == 68 for l in doc["layers"])
                 assert any(l.get("bind") == "hour" for l in doc["layers"])
                 assert any(l.get("component") == "switch" and l["state"] for l in doc["layers"])
             if kind == "pro":

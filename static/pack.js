@@ -1,0 +1,121 @@
+import {names} from "./render.js";
+import {components} from "./material.js";
+
+// A preview has no executable entries. Header followed by assets in digest order.
+const magic="MODS/1\r\n", mib=1024*1024;
+const digest=/^[a-f0-9]{64}$/;
+const types=new Set(["image/png","image/jpeg","image/webp","font/ttf","font/otf","video/mp4","video/webm"]);
+const inRange=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
+function expect(test){if(!test)throw Error("设计文件损坏或超出预览限制")}
+function checkDocument(doc){
+  expect(doc?.schema===1&&["fit","cover","stretch","adaptive"].includes(doc.mode));
+  expect([doc.width,doc.height,doc.dpi].every(Number.isInteger)&&inRange(doc.dpi,72,960)
+    &&inRange(doc.width,100,8192)&&inRange(doc.height,100,8192)&&doc.width*doc.height<=20000000);
+  expect(["zh-CN","zh-TW","en-US","ja-JP","ko-KR"].includes(doc.locale));
+  expect(Array.isArray(doc.layers)&&doc.layers.length<=160);
+  const validColor=v=>typeof v==="string"&&/^#[a-f0-9]{6}$/i.test(v);
+  expect(validColor(doc.background)&&validColor(doc.accent));
+  const needed=new Set(),ids=new Set();
+  let lenses=0,videos=0;
+  for(const l of doc.layers){
+    expect(l&&typeof l.kind==="string"&&typeof l.id==="string"&&!ids.has(l.id));
+    expect(Object.hasOwn(names,l.kind)&&/^[a-zA-Z0-9_-]{1,48}$/.test(l.id));
+    if(l.kind==="material")expect(Object.hasOwn(components,l.component));
+    for(const key of ["text","field","font","format","name"])if(key in l)expect(typeof l[key]==="string");
+    for(const key of ["fill","stroke","gradient","ink","onColor","accent"])if(key in l)expect(validColor(l[key]));
+    if("asset" in l)expect(l.kind==="image"||l.kind==="video");
+    if("optics" in l)expect(l.effect==="liquid"&&l.optics===2);
+    for(const key of ["depth","magnify","dispersion","fresnel"])if(key in l)expect(l.optics===2);
+    ids.add(l.id);
+    expect(inRange(l.x,-16384,16384)&&inRange(l.y,-16384,16384)&&inRange(l.w,1,16384)&&inRange(l.h,1,16384));
+    for(const [key,value] of Object.entries(l)){
+      if(key==="points"){
+        expect(Array.isArray(value)&&value.length<=2000&&value.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>inRange(n,-2,2))));
+      }else expect(typeof value==="boolean"||inRange(value,-16384,16384)||typeof value==="string"&&value.length<=(key==="text"?2000:200));
+    }
+    for(const [key,lo,hi] of [["sides",3,64],["radius",0,16384],["blur",0,64],["size",0,1200],
+      ["backdrop",0,64],["depth",0,100],["magnify",100,135],["fresnel",0,100],["dispersion",0,100],
+      ["thickness",1,80],["bend",0,48],["tint",0,100],["vibrancy",0,240],["rim",0,100],["light",-180,180]]){
+      if(key in l)expect(inRange(l[key],lo,hi));
+    }
+    if(l.effect&&l.effect!=="none"){
+      expect(["ellipse","rect"].includes(l.kind)&&["blur","frost","liquid"].includes(l.effect)&&++lenses<=12);
+    }
+    if(l.kind==="video")expect(++videos<=3);
+    if(l.kind==="image"||l.kind==="video"){
+      expect(typeof l.asset==="string"&&digest.test(l.asset));
+      needed.add(l.asset);
+    }
+    if(l.font&&digest.test(l.font))needed.add(l.font);
+  }
+  return needed;
+}
+
+function entries(resources,needed){
+  const keys=Object.keys(resources).sort();
+  expect(keys.length===needed.size&&keys.length<=80);
+  let total=0;
+  for(const key of keys){
+    const meta=resources[key];
+    expect(needed.has(key)&&digest.test(key)&&types.has(meta?.mime));
+    const limit=meta.mime.startsWith("image/")?8:meta.mime.startsWith("font/")?16:24;
+    expect(Number.isInteger(meta.size)&&inRange(meta.size,1,limit*mib));
+    total+=meta.size;
+  }
+  expect(total<=80*mib);
+  return keys;
+}
+
+export async function pack(doc,kind,files,load){
+  const needed=checkDocument(doc),resources={};
+  for(const key of needed){
+    const {mime,size}=files[key];
+    resources[key]={mime,size};
+  }
+  const keys=entries(resources,needed);
+  const bytes=new TextEncoder().encode(JSON.stringify({doc,kind,resources}));
+  expect(bytes.length<=mib);
+  const length=new DataView(new ArrayBuffer(4));length.setUint32(0,bytes.length,true);
+  const chunks=[magic,length,bytes];
+  for(const key of keys){
+    const blob=await load(key);
+    expect(blob.size===files[key].size);
+    chunks.push(blob);
+  }
+  return new Blob(chunks,{type:"application/octet-stream"});
+}
+
+export async function unpack(blob){
+  expect(inRange(blob.size,12,82*mib));
+  const decoder=new TextDecoder("utf-8",{fatal:true});
+  const bytes=await blob.slice(0,12).arrayBuffer();
+  if(decoder.decode(bytes.slice(0,8))!==magic){
+    expect(blob.size<=mib);
+    const doc=JSON.parse(await blob.text());
+    if(checkDocument(doc).size)throw Error("此设计引用了素材，请从编辑器导出 .mods 预览包");
+    return {doc,assets:new Map()};
+  }
+  const len=new DataView(bytes).getUint32(8,true);
+  expect(len<=mib&&len+12<=blob.size);
+  let offset=len+12;
+  const {doc,kind,resources}=JSON.parse(decoder.decode(await blob.slice(12,offset).arrayBuffer()));
+  expect(["clock","calendar","pro"].includes(kind));
+  const assets=new Map();
+  for(const key of entries(resources,checkDocument(doc))){
+    const {mime,size}=resources[key];
+    const data=blob.slice(offset,offset+size,mime);
+    offset+=size;
+    expect(data.size===size);
+    if(!crypto.subtle)throw Error("校验素材需要 HTTPS 或本机环境");
+    const hash=await crypto.subtle.digest("SHA-256",await data.arrayBuffer());
+    if(Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")!==key)
+      throw Error("素材摘要不匹配");
+    assets.set(key,data);
+  }
+  expect(offset===blob.size);
+  for(const l of doc.layers){
+    if(l.asset)expect(assets.get(l.asset)?.type.startsWith(l.kind+"/"));
+    if(l.font&&digest.test(l.font))expect(assets.get(l.font)?.type.startsWith("font/"));
+  }
+  return {doc,kind,assets};
+}

@@ -99,6 +99,16 @@ class WorkshopTest(unittest.TestCase):
         self.assertEqual(self.save(2, layers=[layer, widget]).json["rev"], 3)
         self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"]["layers"], [layer, widget])
 
+    def test_advanced_lens_is_versioned(self):
+        lens = dict(id="lens", kind="ellipse", effect="liquid", optics=2, x=4, y=4, w=80, h=90,
+                    depth=25, fresnel=60, magnify=105, dispersion=70)
+        for patch in [dict(optics=1), dict(optics=True), dict(optics=None), dict(effect="frost"),
+                      dict(depth=101), dict(fresnel=-1), dict(magnify=136), dict(dispersion=False)]:
+            with self.subTest(patch=patch):
+                self.assertEqual(self.save(1, layers=[dict(lens, **patch)]).status_code, 400)
+        self.assertEqual(self.save(1, layers=[lens]).json["rev"], 2)
+        self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"]["layers"], [lens])
+
     def test_validation_and_review(self):
         self.assertEqual(self.save(1,width=99999).status_code,400)
         self.assertEqual(self.save(1,renderer="photo.v1").status_code,400)

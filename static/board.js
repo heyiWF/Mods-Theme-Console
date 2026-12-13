@@ -1,5 +1,6 @@
+import {pack} from "./pack.js";
 import {starter,gallery} from "./templates.js";
-import {surfaces} from "./glass.js";
+import {surfaces,advancedDefaults,finishes} from "./glass.js";
 import {component,components,icons,drawComponent,controlState} from "./material.js";
 import {id, names, dims, fonts, draw, adapt, frame} from "./render.js";
 import {groups, presets} from "./fields.js";
@@ -108,6 +109,20 @@ on("state",()=>{
 });
 on("export",()=>{
   const box=dialog("导出设计","PNG 按当前设备的物理像素导出，JSON 包含原始图层与素材索引。");
+  el("p",box,"离线包包含完整设计和所有引用素材（含隐藏层）。在 Android 主题商店的「预览」中打开。");
+  const bundle=btn(box,"离线预览包 .mods",async()=>{
+    bundle.disabled=true;bundle.textContent="正在打包…";
+    try{
+      const data=await pack(structuredClone(doc),cfg.kind,cfg.files,async hash=>{
+        const result=await fetch(cfg.base+"/media/"+hash);
+        if(!result.ok||result.redirected)throw Error("无法读取素材");
+        return result.blob();
+      });
+      download(data,"mods");
+    }catch(error){el("p",box,error.message)}
+    finally{bundle.disabled=false;bundle.textContent="离线预览包 .mods"}
+  },"secondary");
+  bundle.id="bundle";
   btn(box,"导出 JSON",exportDesign,"secondary");
   btn(box,"下载 PNG",()=>{render();canvas.toBlob(blob=>blob&&download(blob,"png"))},"primary");
   for(const [hash,file] of Object.entries(cfg.files)){
@@ -233,7 +248,68 @@ function kits(parent,q){
     }
   }
 }
+// Both samples are rendered synchronously at the same time and device size.
+// Crop around the rotated lens after compositing, so backdrop coordinates match.
+function compareGlass(layer){
+  const adapted=adapt(layer,doc,screen),rad=(layer.rotation||0)*Math.PI/180,k=screen.dpi/160;
+  const co=Math.abs(Math.cos(rad)),si=Math.abs(Math.sin(rad));
+  const cx=(adapted.x+adapted.w/2)*k,cy=(adapted.y+adapted.h/2)*k;
+  const halfWidth=(co*adapted.w+si*adapted.h)*k*.59,halfHeight=(co*adapted.h+si*adapted.w)*k*.63;
+  const x=Math.max(0,Math.floor(cx-halfWidth)),y=Math.max(0,Math.floor(cy-halfHeight));
+  const w=Math.min(screen.width,Math.ceil(cx+halfWidth))-x,h=Math.min(screen.height,Math.ceil(cy+halfHeight))-y;
+  if(w<1||h<1||layer.hidden)return toast("请先让材质出现在画板内");
+  const body=dialog("材质对照");
+  const row=el("div",body,null,"split-labels");
+  const mode=el("select",row);mode.setAttribute("aria-label","对照内容");
+  mode.add(new Option("隐藏此层","off"));
+  if(layer.optics===2)mode.add(new Option("经典折射","classic"));
+  el("strong",row,layer.optics===2?"增强折射":surfaces[layer.effect].name);
+  const stage=el("div",body,null,"comparison");
+  const scale=Math.min(1,1700/w,1000/h);
+  const scratch=document.createElement("canvas");
+  scratch.width=screen.width;scratch.height=screen.height;
+  const now=previewTime();
+  const snapshot=patch=>{
+    const theme={...doc,layers:doc.layers.map(item=>item===layer?{...item,...patch}:item)};
+    draw(scratch.getContext("2d"),theme,screen,now,media);
+    const c=el("canvas",stage);
+    c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
+    c.getContext("2d").drawImage(scratch,x,y,w,h,0,0,c.width,c.height);
+    return c;
+  };
+  snapshot({hidden:true});
+  const classic=layer.optics===2?snapshot({optics:1}):null;
+  const current=snapshot({});
+  scratch.width=scratch.height=1;
+  stage.style.aspectRatio=current.width+"/"+current.height;
+  stage.style.width="min(100%, "+(current.width/current.height*53)+"vh)";
+  const divider=el("div",stage,null,"divider");
+  const slider=el("input",body,null,"wipe");
+  slider.type="range";slider.value=50;slider.setAttribute("aria-label","材质对照分隔线");
+  slider.oninput=()=>{
+    current.style.clipPath="inset(0 0 0 "+slider.value+"%)";
+    divider.style.left=slider.value+"%";
+  };
+  mode.onchange=()=>{if(classic)classic.hidden=mode.value!=="classic"};
+  const move=e=>{
+    const b=stage.getBoundingClientRect();slider.value=100*(e.clientX-b.left)/b.width;slider.oninput();
+  };
+  stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);move(e)};
+  stage.onpointermove=e=>{if(stage.hasPointerCapture(e.pointerId))move(e)};
+  mode.onchange();slider.oninput();
+  el("small",body,w+" × "+h+" px · 拖动分隔线查看同一帧的材质变化。");
+  $("modal").addEventListener("close",()=>{for(const c of stage.querySelectorAll("canvas"))c.width=c.height=1},{once:true});
+}
+
+function previewTime(){
+  const time=new Date($("time").value);
+  return !Number.isNaN(+time)&&$("time").validity.valid?time:new Date();
+}
+function clearOptics(item){
+  for(const key of Object.keys(advancedDefaults))delete item[key];
+}
 function setEffect(item,effect){
+  clearOptics(item);
   if(!item.name||Object.values(surfaces).some(p=>p.name===item.name)||item.name===names[item.kind])item.name=surfaces[effect]?.name||names[item.kind];
   item.effect=effect;
   if(effect==="none")return;
@@ -545,6 +621,7 @@ function inspect(){
           if(l.component!==layer.component)continue;
         }else if(key!=="blur"){
           if(!l.effect||l.effect==="none")continue;
+          if(Object.hasOwn(advancedDefaults,key)&&l.optics!==2)continue;
           if(["bend","thickness","light"].includes(key)&&l.effect!=="liquid")continue;
         }
         l[key]=value;
@@ -640,6 +717,7 @@ function inspect(){
         changed();
       };
       if(l.effect&&l.effect!=="none"){
+        btn(box,"◐　材质对照",()=>compareGlass(l),"secondary full").id="compare-glass";
         range("backdrop","背景高斯模糊",12,0,64," dp");
         range("tint","着色强度",15,0,100,"%");
         range("vibrancy","饱和度",100,0,240,"%");
@@ -648,6 +726,35 @@ function inspect(){
           range("bend","折射位移",14,0,48," dp");
           range("thickness","边缘厚度",12,1,80," dp");
           range("light","光线角度",-55,-180,180,"°");
+          const advanced=l.optics===2;
+          if(canEdit){
+            const change=btn(box,advanced?"切回经典折射":"启用增强折射",()=>{
+              for(const item of unlocked().filter(a=>a.effect==="liquid")){
+                if(advanced)clearOptics(item);
+                else Object.assign(item,advancedDefaults);
+              }
+              changed();
+            },"secondary full");
+            change.dataset.action="toggle-optics";
+          }
+          if(advanced){
+            if(canEdit){
+              const choices=el("div",box,null,"full finishes");
+              for(const [label,opts] of finishes){
+                const button=btn(choices,label,()=>{
+                  for(const item of unlocked().filter(a=>a.effect==="liquid"))
+                    Object.assign(item,{optics:2},opts);
+                  changed();
+                },"","应用"+label+"光学参数，保留着色与光线方向");
+                button.dataset.finish=label;
+              }
+            }
+            range("dispersion","色散",20,0,100,"%");
+            range("fresnel","菲涅尔反射",40,0,100,"%");
+            range("depth","径向深度",30,0,100,"%");
+            range("magnify","中心放大",100,100,135,"%");
+            el("small",box,"色散沿折射方向分离色边。文字放在玻璃上层更清晰。","full");
+          }
         }
         el("small",box,"材质只采样下方图层。将面板叠在有颜色或纹理的区域，文字放在它上方。","full");
       }
@@ -739,8 +846,9 @@ function scheduleRender(){
 function render(){
   cancelAnimationFrame(scheduled);scheduled=null;
   syncVideos();
-  const time=new Date($("time").value);
-  draw(ctx,doc,screen,!Number.isNaN(+time)&&$("time").validity.valid?time:new Date(),media,simulation,drag?.type==="move"||drag?.type==="resize");
+  delete canvas.dataset.engine;
+  draw(ctx,doc,screen,previewTime(),media,simulation,drag?.type==="move"||drag?.type==="resize");
+  $("engine").textContent=canvas.dataset.engine?"增强折射 · "+canvas.dataset.engine:"";
   guides.resetTransform();guides.clearRect(0,0,overlay.width,overlay.height);
   if(preview)return;
   const [w,h]=dims(screen),unit=1/ratio(),c=guides;

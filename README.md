@@ -10,6 +10,8 @@
 
 编辑器提供 [12 套可拆分模板、玻璃效果与 16 种 Material 风格组件](STUDIO.md#画板模板与材质)。可在预览中操作开关、滑杆和分段按钮，用模拟日期检查进度、月历与宜忌排版。
 
+液态玻璃支持 WebGL 2 与 CPU 回退，可对照经典与增强折射，调整色散、反射、深度和中心放大。选择「导出 → 离线预览包 .mods」，即可在三个 Android 分支的主题商店中打开预览。[操作说明和渲染测试](STUDIO.md#增强折射与材质对照) · [开源实现与许可](static/GLASS-NOTICES.txt)
+
 ![极光轨道与组件库](docs/studio-editor.png)
 
 [玻璃参数](docs/studio-lens.png) · [模板选择](docs/studio-gallery.png) · [经典时钟](docs/studio-clock.png) · [ClockMods 日历](docs/studio-calendar.png) · [CalendarMods 日历](docs/studio-pro.png)
