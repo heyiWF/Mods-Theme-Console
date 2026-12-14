@@ -1,11 +1,11 @@
 // Run with Node 18+ from the console checkout. No dependency install or network.
 import {readFileSync,writeFileSync,realpathSync,existsSync,lstatSync} from "node:fs";
-import {join,resolve} from "node:path";
+import {dirname,join,resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
 const source=fileURLToPath(new URL(".",import.meta.url));
 const assets=["player.html","player.js","pack.js","templates.js","render.js",
-  "material.js","glass.js","optics.js","fields.js","tyme.mjs","TYME-LICENSE.txt",
+  "element-spec.js","elements.js","material.js","glass.js","optics.js","fields.js","tyme.mjs","TYME-LICENSE.txt",
   "GLASS-NOTICES.txt","GLASS-APACHE.txt"];
 const [mode,...roots]=process.argv.slice(2);
 if(!["--check","--write"].includes(mode)||!roots.length)
@@ -21,9 +21,9 @@ for(const root of roots){
 }
 const changed=[];
 for(const [src,dst] of tasks){
-  if(!lstatSync(dst).isFile()||realpathSync(dst)!==dst)throw Error("Unexpected target "+dst);
+  if(realpathSync(dirname(dst))!==dirname(dst)||existsSync(dst)&&!lstatSync(dst).isFile())throw Error("Unexpected target "+dst);
   const contents=readFileSync(src,"utf8").replaceAll("\r\n","\n");
-  if(readFileSync(dst,"utf8").replaceAll("\r\n","\n")!==contents)
+  if(!existsSync(dst)||readFileSync(dst,"utf8").replaceAll("\r\n","\n")!==contents)
     changed.push({dst,contents});
 }
 for(const {dst,contents} of changed){

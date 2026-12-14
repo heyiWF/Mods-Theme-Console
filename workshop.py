@@ -5,6 +5,7 @@ import json
 import math
 import re
 import secrets
+from pathlib import Path
 
 from flask import Blueprint, abort, g, redirect, render_template, request, send_file, url_for
 from PIL import Image
@@ -12,13 +13,42 @@ from PIL import Image
 KINDS = {"clock": "时钟", "calendar": "日历", "pro": "日历 Pro"}
 STATUS = {"draft": "草稿", "shared": "已共享", "pending": "已提交", "adopted": "已采纳", "rejected": "已驳回"}
 SHAPES = set("rect ellipse line polygon star triangle heart diamond arrow arc ring cross tag bubble wave path".split())
-ELEMENTS = SHAPES | set("text field analog month week image video progress material".split())
+ELEMENTS = SHAPES | set("text field analog month week image video progress motif material".split())
 MEDIA_LIMIT = 80 * 1024 * 1024
 LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
     points sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight wrap
     effect backdrop tint vibrancy rim bend thickness light optics dispersion fresnel depth magnify
     component variant ink onColor icon state value index bind""".split())
+
+# The renderer and the server share a data-only list of bounds, choices and defaults.
+SPEC = json.loads((Path(__file__).parent / "static" / "element-spec.js").read_text(
+    encoding="utf-8").removeprefix("export default "))
+EXTRA = {key for group in SPEC.values() for key in group}
+LAYER_KEYS.update(EXTRA)
+
+
+def validate_element(layer):
+    kind = layer["kind"]
+    rules = {**(SPEC["month week"] if kind in ("month", "week") else {}), **SPEC.get(kind, {})}
+    for key in EXTRA.intersection(layer):
+        require(key in rules, "图层不支持此属性")
+        value = layer[key]
+        label, field, limit, *_ = rules[key]
+        if field == "bool":
+            ok = type(value) is bool
+        elif field == "color":
+            ok = color(value)
+        elif isinstance(field, dict):
+            ok = isinstance(value, str) and value in field
+        else:
+            ok = number(value, field, limit)
+            if key in ("petals","interval","segments"):
+                ok = ok and type(value) is int
+        require(ok, label+" 参数无效")
+    if "weekStart" in layer:
+        require(type(layer["weekStart"]) is int and layer["weekStart"] in (0,1,6))
+
 
 MATERIAL = set("button fab chip badge switch check radio slider meter spinner tabs nav card list input banner".split())
 ICONS = set("none add check time date bell search settings right play pause heart sun moon star menu".split())
@@ -79,7 +109,8 @@ def references(doc):
 
 def validate(doc):
     require(isinstance(doc, dict) and set(doc) <= {"schema", "width", "height", "dpi", "background",
-            "accent", "layers", "mode", "renderer", "locale", "grid"})
+            "accent", "layers", "mode", "renderer", "locale", "grid","description"})
+    require(isinstance(doc.get("description",""),str) and len(doc.get("description","")) <= 500, "简介最多 500 字")
     require(isinstance(doc.get("renderer",""),str) and len(doc.get("renderer",""))<=50)
     require(all(type(doc[k]) is int for k in ("width","height","dpi")))
     require(type(doc["schema"]) is int and doc["schema"] == 1 and color(doc["background"]) and color(doc["accent"]))
@@ -95,6 +126,7 @@ def validate(doc):
         require(layer["id"] not in seen, "重复的图层编号")
         seen.add(layer["id"])
         validate_style(layer)
+        validate_element(layer)
         for key in ("x", "y", "w", "h", "rotation", "size", "spacing", "lines", "angle", "radius", "shadow",
                     "strokeWidth", "weight", "opacity", "sides", "blur", "sweep", "start", "lineHeight", "weekStart"):
             if key in layer:
@@ -152,17 +184,17 @@ def native_manifest(project, doc, version, media):
     files = {}
     if project["kind"] == "pro":
         m.update(renderer=doc.get("renderer", "illustration.v1"), schemaVersion=3,
-                 surfaces=dict(backdrop=paper, chrome=accent), defaults=dict(interactive=True))
+                 surfaces=dict(backdrop=paper, chrome=accent), defaults=dict(interactive=False))
         if m["renderer"] in ("illustration.v1", "photo.v1"):
             first = next((l for l in doc["layers"] if l["kind"] == "image" and not l.get("hidden")), None)
             if first:
                 m.update(imageAsset=True)
                 files["image"] = media[first["asset"]]["content"]
                 m["defaults"]["fill"] = {"contain":"fit","stretch":"stretch"}.get(first.get("fit"),"crop")
-        fonts = [d for d in media if media[d]["mime"].startswith("font/")]
+        fonts = list(dict.fromkeys(l["font"] for l in doc["layers"] if l.get("font") in media))
         if fonts:
             m["fonts"] = []
-            for digest in sorted(fonts):
+            for digest in fonts:
                 slot = "face-" + digest[:16]
                 m["fonts"].append(dict(id=slot, title=media[digest]["label"][:38]))
                 files["font."+slot] = media[digest]["content"]
@@ -343,6 +375,30 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
         return redirect(url_for("studio.library"))
 
 
+    @studio.post("/<product>/<key>/fonts")
+    def fonts(product, key):
+        with connect(paths[product]) as db:
+            access(db, key)
+            return {"items": services[product].font_items(db)}
+
+    @studio.post("/<product>/<key>/use-font")
+    def use_font(product, key):
+        digest = request.form["digest"]
+        with connect(paths[product], True) as db:
+            access(db, key, write=True)
+            info = db.execute("""SELECT title,bytes FROM font_shelf JOIN assets USING(sha256)
+                                 WHERE sha256=? AND listed=1""", (digest,)).fetchone()
+            require(info, "该字体已下架")
+            files = library_files(db, key)
+            if digest not in files:
+                data = info["bytes"]
+                require(len(files)<80 and sum(x["size"] for x in files.values())+len(data)<=MEDIA_LIMIT,
+                        "项目素材数量或总大小超出限制")
+                require(hashlib.sha256(data).hexdigest() == digest, "字体数据损坏")
+                mime = "font/otf" if data[:4] == b"OTTO" else "font/ttf"
+                db.execute("INSERT INTO media VALUES (?,?,?,?,?)", (key,digest,mime,info["title"],data))
+            return library_files(db, key)[digest]
+
     @studio.post("/<product>/<key>/upload")
     def upload(product, key):
         with connect(paths[product]) as db:
@@ -413,9 +469,13 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             require(doc.get("layers"), "请先保存包含图层的设计")
             validate(doc)
             meta = library_files(db,key)
-            doc["resources"] = {d:{"mime":meta[d]["mime"], "size":meta[d]["size"]} for d in references(doc)}
+            doc["resources"] = {d:{"mime":meta[d]["mime"], "size":meta[d]["size"],
+                **({"title":meta[d]["label"]} if meta[d]["mime"].startswith("font/") else {})} for d in references(doc)}
             blobs = {d:db.execute("SELECT * FROM media WHERE project=? AND digest=?", (key,d)).fetchone()
                      for d in doc["resources"]}
+            fonts = [r for r in doc["resources"].values() if r["mime"].startswith("font/")]
+            require(len(fonts) <= 8 and sum(r["size"] for r in fonts) <= 32*1024*1024,
+                    "每款主题最多推荐 8 款字体，共 32 MiB")
             m, files = native_manifest(p, doc, 1, blobs)
             current = db.execute("SELECT version FROM themes WHERE id=?", (m["id"],)).fetchone()
             if current:

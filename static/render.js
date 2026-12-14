@@ -1,11 +1,12 @@
+import {paintElement} from "./elements.js";
 import {format, values, presets} from "./fields.js";
 
 import {glass} from "./glass.js";
 import {drawComponent} from "./material.js";
 
 export const names = {
-  material:"Material 组件",
-  text:"文本", field:"自定义", analog:"表盘",month:"月历",week:"周历",progress:"日进度",
+  motif:"Material 造型",material:"旧版静态图层",
+  text:"文本", field:"自定义", analog:"表盘",month:"月历",week:"周历",progress:"时间进度",
   rect:"矩形",ellipse:"椭圆",triangle:"三角形",diamond:"菱形",polygon:"多边形",star:"星形",
   line:"线条",arrow:"箭头",ring:"圆环",arc:"圆弧",heart:"心形",cross:"十字",tag:"标签",bubble:"气泡",wave:"波浪",
   path:"钢笔",image:"图片",video:"视频"
@@ -74,43 +75,6 @@ export function adapt(layer,doc,screen) {
 }
 
 const tau=2*Math.PI;
-function dial(c,l,t) {
-  c.save();c.translate(l.w/2,l.h/2);c.scale(l.w/200,l.h/200);
-  function hand(angle,from,to,width,color) {
-    c.save();c.rotate(angle*tau);c.beginPath();c.moveTo(0,-from);c.lineTo(0,-to);
-    c.lineWidth=width;c.strokeStyle=color;c.stroke();c.restore();
-  }
-  for(let i=0;i<60;i++)hand(i/60,i%5?92:83,95,i%5?1:3,c.fillStyle);
-  const sec=t.getSeconds()+t.getMilliseconds()/1000, min=t.getMinutes()+sec/60;
-  hand((t.getHours()+min/60)/12,-4,47,7,c.fillStyle);hand(min/60,-4,72,4,c.fillStyle);
-  if(l.seconds!==false)hand(sec/60,-13,78,1.6,l.accent);
-  c.beginPath();c.arc(0,0,4,0,tau);c.fillStyle=l.accent;c.fill();c.restore();
-}
-
-function calendar(c,l,t,locale) {
-  const month=l.kind==="month", first=l.weekStart??1;
-  const col=l.w/7,row=l.h/(month?7:2), today=t.getDate();
-  const count=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();
-  const start=(new Date(t.getFullYear(),t.getMonth(),1).getDay()+7-first)%7;
-  const ink=c.fillStyle;
-  c.textAlign="center";
-  for(let i=0;i<(month?49:14);i++) {
-    const x=(i%7+.5)*col,y=(Math.floor(i/7)+.5)*row;
-    let label;
-    if(i<7) {
-      label=new Date(2024,8,1+first+i).toLocaleDateString(locale,{weekday:locale.startsWith("zh")?"narrow":"short"});
-    } else {
-      const n=month?i-6-start:today+i-7-(t.getDay()+7-first)%7;
-      if(month&&(n<1||n>count))continue;
-      label=new Date(t.getFullYear(),t.getMonth(),n).getDate();
-      if(n===today) {
-        c.beginPath();c.arc(x,y,Math.min(col,row)*.47,0,tau);c.fillStyle=l.accent;c.fill();c.fillStyle="#ffffff";
-      }
-    }
-    c.fillText(String(label),x,y,col*.92);c.fillStyle=ink;
-  }
-}
-
 function shape(c,l) {
   const {kind:k,w,h}=l;
   const rad=Math.max(0,Math.min(w/2,h/2,l.radius||0));
@@ -189,7 +153,7 @@ export function frame(doc,screen){
   return {x:(w-dw*factor)/2,y:(h-dh*factor)/2,w:dw*factor,h:dh*factor};
 }
 
-export function draw(c,doc,screen,now,media,states=new Map(),interactive=false) {
+export function draw(c,doc,screen,now,media,interactive=false) {
   c.save();
   try {
     c.resetTransform();
@@ -199,15 +163,15 @@ export function draw(c,doc,screen,now,media,states=new Map(),interactive=false) 
       const {x,y,w,h}=frame(doc,screen);
       c.beginPath();c.rect(x,y,w,h);c.clip();
     }
-    paintLayers(c,doc,screen,now,media,states,interactive);
+    paintLayers(c,doc,screen,now,media,interactive);
   } finally {c.restore()}
 }
 
-function paintLayers(c,doc,screen,now,media,states,interactive) {
+function paintLayers(c,doc,screen,now,media,interactive) {
   let fields;
   try {fields=values(now,doc.locale)} catch {fields={}}
   // A cache key describes the actual pixels behind a lens, including loaded
-  // fonts, image readiness, time-derived text and temporary component state.
+  // fonts, image readiness and time-derived text.
   const lastLens=doc.layers.findLastIndex(l=>!l.hidden&&l.effect&&l.effect!=="none");
   let stamp=lastLens>=0?JSON.stringify([screen.width,screen.height,screen.dpi,doc.background,
     doc.accent,doc.locale,doc.mode,doc.width,doc.height,doc.dpi,interactive]):"";
@@ -219,8 +183,8 @@ function paintLayers(c,doc,screen,now,media,states,interactive) {
     if(stamp&&index<=lastLens){
       if(k==="video"||k==="analog")stamp="";
       else {
-        const tick=k==="week"||k==="month"?now.toDateString():k==="progress"?Math.floor(+now/1000):null;
-        stamp+=JSON.stringify([l,states.get(l.id),value,tick,media.get(l.asset)?.naturalWidth,media.get(l.font)?.status]);
+        const tick=k==="week"||k==="month"?(l.rotateFields?Math.floor(+now/1000):now.toDateString()):k==="progress"?Math.floor(+now/1000):null;
+        stamp+=JSON.stringify([l,value,tick,media.get(l.asset)?.naturalWidth,media.get(l.font)?.status]);
       }
     }
     l.accent ||= doc.accent;
@@ -239,14 +203,14 @@ function paintLayers(c,doc,screen,now,media,states,interactive) {
         grad.addColorStop(0,l.fill||doc.accent);grad.addColorStop(1,l.gradient);c.fillStyle=grad;
       }
       c.strokeStyle=l.stroke||"#000000";c.lineWidth=Math.max(.1,(l.strokeWidth||1)*scale);
-      if(k==="material"){drawComponent(c,l,states.get(l.id));continue}
-      if(k==="analog"){dial(c,l,now);continue}
-      if(["text","field","month","week"].includes(k)){
-        const family=fonts.includes(l.font)?l.font:l.font?"asset"+l.font:"sans-serif";
+      if(k==="material"){drawComponent(c,l);continue}
+      const face=l.font==="StudioOverride"||fonts.includes(l.font)?l.font:l.font?"asset"+l.font:"sans-serif";
+      const family=face+", sans-serif";
+      if(["analog","month","week","progress","motif"].includes(k)){paintElement(c,l,now,doc.locale,family);continue}
+      if(["text","field"].includes(k)){
         const size=(l.size||18)*l.sy;
-        c.font=(l.italic?"italic ":"")+(l.weight||400)+" "+size+"px "+family+", sans-serif";
+        c.font=(l.italic?"italic ":"")+(l.weight||400)+" "+size+"px "+family;
         c.textAlign=l.align||"center";c.textBaseline="middle";c.letterSpacing=(l.spacing||0)*l.sx+"px";
-        if(k==="month"||k==="week"){calendar(c,l,now,doc.locale);continue}
         const val=String(value??""),leading=size*(l.lineHeight||1.25);
         const x=l.align==="left"?0:l.align==="right"?w:w/2;
         const lines=l.wrap?wrapLines(c,val,w,Math.max(1,Math.floor((h-size)/Math.max(leading,.01))+1)):val.split("\n");
@@ -278,10 +242,6 @@ function paintLayers(c,doc,screen,now,media,states,interactive) {
         } else {c.fillStyle="#cccccc";c.fill()}
       } else {
         c.fill();
-        if(k==="progress"){
-          c.save();c.clip();c.fillStyle=l.accent;
-          c.fillRect(0,0,w*(now.getHours()*3600+now.getMinutes()*60+now.getSeconds())/86400,h);c.restore();
-        }
       }
       if(l.strokeWidth)c.stroke();
     } finally {c.restore()}

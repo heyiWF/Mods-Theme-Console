@@ -5,7 +5,7 @@
 <div class="row"><label class="button">导入 JSON<input id="import" type="file" accept=".json" hidden></label><button class="primary">保存草稿</button></div></header>
 <p id="error" role="alert" hidden class="notice error"></p>
 <div class="two"><div><section class="panel block"><h2>基本信息</h2>
-<div class="fields"><label>名称<input id="title" maxlength="80" required></label><label>作者<input id="author" maxlength="80" required></label>
+<label>主题简介<textarea name="description" maxlength="500">{{description}}</textarea></label><div class="fields"><label>名称<input id="title" maxlength="80" required></label><label>作者<input id="author" maxlength="80" required></label>
 <label>主题 ID<input id="id" maxlength="120" spellcheck="false" required {{'readonly' if source}}></label><label>版本号<input id="version" type="number" min="1" max="2147483647" required></label>
 <label>渲染模板<select id="renderer" {{'disabled' if source}}></select></label><label>规范版本<select id="schemaVersion"></select></label></div></section>
 <section class="panel block"><h2>样式与默认值</h2><p>勾选要覆盖的属性，其余继承模板。透明度使用 ARGB 的前两位。</p><div class="fields" id="styles"></div></section>

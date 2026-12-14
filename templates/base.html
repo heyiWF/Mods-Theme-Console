@@ -9,7 +9,7 @@
 {% if g.role %}<aside>{{logo()}}<p class="navcap">工作台</p>
 <nav>{% if g.role!="developer" %}<a class="{{'active' if request.endpoint in ('home','history','detail','editor')}}" href="/"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>主题管理</a>
 <a class="{{'active' if request.endpoint=='audit_page'}}" href="/audit"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></svg>操作记录</a>
-{% if g.role in ['admin','operator'] %}<a href="/stats" class="{{'active' if request.endpoint=='statistics'}}">◫　运营统计</a>{% endif %}
+{% if g.role in ['admin','operator'] %}<a href="/fonts" class="{{'active' if request.endpoint=='font_shop'}}">Aa　字体商店</a><a href="/stats" class="{{'active' if request.endpoint=='statistics'}}">◫　运营统计</a>{% endif %}
 {% endif %}
 {% if g.role in ['developer','admin'] %}<a href="/studio" class="{{'active' if request.blueprint=='studio'}}">◇　我的主题库</a>{% endif %}
 {% if g.role=='admin' %}<a href="/users" class="{{'active' if request.endpoint=='users'}}">◎　用户管理</a>{% endif %}

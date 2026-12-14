@@ -22,3 +22,5 @@ CREATE TABLE IF NOT EXISTS moderation (
     version INTEGER NOT NULL,
     note TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS draft_notes(number INTEGER PRIMARY KEY REFERENCES drafts(number), description TEXT NOT NULL);

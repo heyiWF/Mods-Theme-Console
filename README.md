@@ -8,11 +8,11 @@
 
 管理员在「用户管理」邀请成员。开发者可在私人主题库中拖放图层、上传素材、共享作品并投稿。运营人员可查看审核快照、处理上架下架并查阅统计。三个 Android 客户端默认离线，完整自由图层另有版本化 API，现有原生模板只读取兼容样式。
 
-编辑器提供 [12 套可拆分模板、玻璃效果与 16 种 Material 风格组件](STUDIO.md#画板模板与材质)。可在预览中操作开关、滑杆和分段按钮，用模拟日期检查进度、月历与宜忌排版。
+编辑器提供 [12 套模板与 38 款 Material 风格预设](STUDIO.md#material-风格元素)，用表盘、月历、周历、进度和造型组合只读主题。开发者可为不同图层指定推荐字体、填写主题简介。运营在 [字体商店](STUDIO.md#推荐字体和主题详情) 核实许可后独立上架字体。
 
 液态玻璃支持 WebGL 2 与 CPU 回退，可对照经典与增强折射，调整色散、反射、深度和中心放大。选择「导出 → 离线预览包 .mods」，即可在三个 Android 分支的主题商店中打开预览。[操作说明和渲染测试](STUDIO.md#增强折射与材质对照) · [开源实现与许可](static/GLASS-NOTICES.txt)
 
-![极光轨道与组件库](docs/studio-editor.png)
+![时钟设计与表盘预设](docs/studio-editor.png)
 
 [玻璃参数](docs/studio-lens.png) · [模板选择](docs/studio-gallery.png) · [经典时钟](docs/studio-clock.png) · [ClockMods 日历](docs/studio-calendar.png) · [CalendarMods 日历](docs/studio-pro.png)
 

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}字体商店{% endblock %}
+{% block body %}
+<header><div><div class="eyebrow">TYPE LIBRARY</div><h1>字体商店</h1></div></header>
+<section class="panel block">
+<h2>上架字体</h2>
+<p>核对作者与分发许可。各产品独立上架。下架会从商店移除该字体，已使用它的作品仍可获取原版文件。</p>
+<form class="staff" method="post" enctype="multipart/form-data">{{csrf()}}
+<label>产品<select name="product">{% for key,name in names.items() %}<option value="{{key}}">{{name}}</option>{% endfor %}</select></label>
+<label>字体名称<input name="title" required maxlength="80"></label>
+<label>作者<input name="author" required maxlength="80"></label>
+<label>分发许可及出处<input name="license" required maxlength="240"></label>
+<label>TTF / OTF · 最大 16 MiB<input name="file" type="file" required accept=".ttf,.otf"></label>
+<label><input name="rights" type="checkbox" value="yes" required> 已核实允许再分发</label>
+<button class="primary" name="action" value="publish">确认上架</button>
+</form></section>
+<section class="panel block"><h2>全部字体 · {{rows|length}}</h2>
+{% for f in rows %}<div class="member"><form method="post">{{csrf()}}
+<input type="hidden" name="product" value="{{f.product}}"><input type="hidden" name="digest" value="{{f.sha256}}">
+<input type="hidden" name="revision" value="{{f.revision}}">
+<div class="row"><b>{{f.title}}</b><span class="badge {{'live' if f.listed else 'hidden'}}">{{'已上架' if f.listed else '已下架'}}</span>
+<button name="action" value="{{'withdraw' if f.listed else 'relist'}}">{{'下架' if f.listed else '重新上架'}}</button></div>
+<p>{{names[f.product]}} · {{f.author}} · {{f.license}} · {{(f.size/1024)|round(1)}} KiB</p><small class="hash">{{f.sha256}}</small>
+</form></div>{% else %}<p>暂无字体，上传后开发者可按图层选择。</p>{% endfor %}
+</section>{% endblock %}

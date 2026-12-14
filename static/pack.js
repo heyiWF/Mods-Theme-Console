@@ -1,3 +1,4 @@
+import {validElement} from "./elements.js";
 import {names} from "./render.js";
 import {components} from "./material.js";
 
@@ -20,6 +21,7 @@ function checkDocument(doc){
   for(const l of doc.layers){
     expect(l&&typeof l.kind==="string"&&typeof l.id==="string"&&!ids.has(l.id));
     expect(Object.hasOwn(names,l.kind)&&/^[a-zA-Z0-9_-]{1,48}$/.test(l.id));
+    expect(validElement(l));
     if(l.kind==="material")expect(Object.hasOwn(components,l.component));
     for(const key of ["text","field","font","format","name"])if(key in l)expect(typeof l[key]==="string");
     for(const key of ["fill","stroke","gradient","ink","onColor","accent"])if(key in l)expect(validColor(l[key]));

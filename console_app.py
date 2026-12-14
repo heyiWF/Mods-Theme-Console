@@ -165,6 +165,10 @@ def save(db, service):
         number = db.execute("INSERT INTO drafts(manifest,actor) VALUES(?,?)", (payload, g.user)).lastrowid
     db.executemany("INSERT INTO draft_files VALUES(?,?,?)",
                    [(number, key, data) for key, data in files.items()])
+    description = request.form.get("description", "").strip()
+    if len(description)>500:
+        raise ValueError("简介最多 500 字")
+    db.execute("INSERT OR REPLACE INTO draft_notes VALUES (?,?)", (number, description))
     audit(db, "save", m["id"], m["version"])
     return number
 
@@ -185,7 +189,8 @@ def moderate(db, service, number, action, token, note):
     if action in {"submit", "approve", "publish"}:
         check_version(db, m)
     if action == "publish":
-        service.publish(db, m, staged_files(db, number))
+        notes = db.execute("SELECT description FROM draft_notes WHERE number=?", (number,)).fetchone()
+        service.publish(db, m, staged_files(db, number), notes[0] if notes else "")
         publish_design(db, number, m)
     if action in {"discard", "publish"}:
         db.execute("DELETE FROM draft_files WHERE number=?", (number,))
@@ -324,6 +329,45 @@ def create_app(state, paths, secure=False):
         entries.sort(key=lambda entry: entry["created"], reverse=True)
         return render_template("audit.html", entries=entries[:200])
 
+    @app.route("/fonts", methods=["GET", "POST"])
+    def font_shop():
+        if g.role not in ("admin","operator"):
+            abort(403)
+        if request.method == "POST":
+            product = request.form["product"]
+            if product not in SERVICES:
+                abort(404)
+            service = SERVICES[product]
+            action = request.form["action"]
+            try:
+                if action == "publish":
+                    if request.form.get("rights") != "yes":
+                        raise ValueError("请核实字体的再分发授权")
+                    data = request.files["file"].read(16*1024*1024+1)
+                    if len(data)>16*1024*1024:
+                        raise ValueError("单个字体不能超过 16 MiB")
+                    inspect_files({"font.store": data})
+                    with connect(paths[product], True) as db:
+                        digest = service.publish_font(db, data, request.form["title"],
+                                                      request.form["author"], request.form["license"])
+                        audit(db, action, "font."+digest, 1, request.form["title"])
+                elif action in ("withdraw", "relist"):
+                    with connect(paths[product], True) as db:
+                        digest, revision = request.form["digest"], int(request.form["revision"])
+                        service.font_visibility(db, digest, action=="relist", revision)
+                        audit(db, action, "font."+digest, revision+1)
+                else:
+                    abort(400)
+                flash("已更新字体商店","success")
+            except ValueError as error:
+                flash(str(error),"error")
+            return redirect(url_for("font_shop"))
+        rows = []
+        for product, path in paths.items():
+            with connect(path) as db:
+                rows.extend(dict(item, product=product) for item in SERVICES[product].font_items(db, True))
+        return render_template("font_shop.html", rows=rows)
+
     @app.get("/<product>/edit")
     def editor(product):
         require_role("editor")
@@ -345,7 +389,9 @@ def create_app(state, paths, secure=False):
                 m = read_json(row["manifest"])
                 slots = list(read_json(row["assets"]))
                 m["version"] = db.execute("SELECT version FROM themes WHERE id=?", (source,)).fetchone()[0] + 1
-        return render_template("editor.html", product=product, number=number, token=token, theme=m,
+            notes = db.execute("SELECT description FROM draft_notes WHERE number=?", (number,)).fetchone() if number else db.execute(
+                "SELECT description FROM release_notes WHERE id=? AND version=?", (source, version)).fetchone()
+        return render_template("editor.html", description=notes[0] if notes else "", product=product, number=number, token=token, theme=m,
                                slots=slots, source=source, source_version=version)
 
     @app.post("/<product>/save")
@@ -368,8 +414,10 @@ def create_app(state, paths, secure=False):
                      for key, data in files.items()}
             previous = db.execute("SELECT manifest FROM releases WHERE id=? ORDER BY version DESC LIMIT 1",
                                   (m["id"],)).fetchone()
-            design = db.execute("SELECT 1 FROM submissions WHERE draft=?", (number,)).fetchone()
-            return render_template("detail.html", product=product, theme=m, row=row, slots=slots, design=bool(design),
+            design = db.execute("SELECT document FROM submissions WHERE draft=?", (number,)).fetchone()
+            notes = db.execute("SELECT description FROM draft_notes WHERE number=?", (number,)).fetchone()
+            description = read_json(design[0]).get("description","") if design else notes[0] if notes else ""
+            return render_template("detail.html", description=description, product=product, theme=m, row=row, slots=slots, design=bool(design),
                                    previous=read_json(previous[0]) if previous else None)
 
     @app.get("/<product>/draft/<int:number>/image")

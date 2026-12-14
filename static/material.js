@@ -1,4 +1,4 @@
-// Material-inspired design elements. Preview interactions are ephemeral, never commands.
+// Static drawing only for previously saved schema 1 documents.
 export const components = {
   button:["按钮",122,44,"开始",22], fab:["悬浮按钮",56,56,"",17],
   chip:["筛选标签",100,34,"今天",10], badge:["徽标",34,22,"3",12],
@@ -9,8 +9,6 @@ export const components = {
   list:["列表项",310,68,"提醒\n工作日",15], input:["输入框",275,52,"搜索日程",24],
   banner:["消息条",316,48,"已保存更改",9]
 };
-export const icons={none:"无",add:"加号",check:"勾选",time:"时钟",date:"日历",bell:"铃铛",search:"搜索",
-  settings:"设置",right:"前进",play:"播放",pause:"暂停",heart:"爱心",sun:"太阳",moon:"月亮",star:"星星",menu:"菜单"};
 const symbols={
   add:"M5 12H19 M12 5V19",check:"M4 12L10 18L20 6",
   time:"M12 3A9 9 0 1 1 11.99 3 M12 7V12L16 14",
@@ -31,22 +29,13 @@ function symbol(c,key,x,y,size,ink) {
   c.strokeStyle=ink;c.lineWidth=2;c.lineJoin=c.lineCap="round";c.stroke(paths.get(key));c.restore();
 }
 
-export function component(type,accent="#6652c6"){
-  const [name,w,h,text,radius]=components[type];
-  const pale=["card","list","nav","tabs","input","slider","meter","spinner","switch","check","radio","chip"].includes(type);
-  return {kind:"material",component:type,name,w,h,text,radius,accent,
-    fill:pale?"#eae6f8":type==="banner"?"#302e38":accent,
-    ink:pale?"#302a48":"#ffffff",onColor:"#ffffff",state:true,value:62,index:0,
-    size:type==="badge"?12:type==="card"?20:14,weight:600,variant:"filled",
-    icon:({fab:"add",input:"search",card:"time",list:"bell",chip:"check"})[type]||"none"};
-}
-export function labels(l){return (l.text||"").split("|").map(v=>v.trim()).filter(Boolean).slice(0,5)}
+function labels(l){return (l.text||"").split("|").map(v=>v.trim()).filter(Boolean).slice(0,5)}
 
-export function drawComponent(c,l,temporary) {
+export function drawComponent(c,l) {
   const {w,h,component:type,accent,ink="#222222",onColor="#ffffff"}=l;
   const scale=Math.min(l.sx,l.sy),font=(l.size||14)*scale,r=Math.max(0,l.radius||0)*scale;
-  const active=temporary?.state??l.state, pct=(temporary?.value??l.value??50)/100;
-  const raised=!!temporary?.pressed, variant=l.variant||"filled";
+  const active=l.state, pct=(l.value??50)/100;
+  const variant=l.variant||"filled";
   const fill=c.fillStyle;
   const box=(x,y,a,b,rad,color,line=false)=>{
     if(a<=0||b<=0)return;
@@ -90,7 +79,7 @@ export function drawComponent(c,l,temporary) {
     }
   }else if(type==="tabs"||type==="nav"){
     const nav=type==="nav",options=labels(l),unit=w/Math.max(1,options.length);
-    const current=Math.min(options.length-1,temporary?.index??l.index??0);
+    const current=Math.min(options.length-1,l.index??0);
     box(0,0,w,h,r,fill);
     options.forEach((text,i)=>{
       const x=(i+.5)*unit, y=nav?h*.35:h*.5;
@@ -123,19 +112,5 @@ export function drawComponent(c,l,temporary) {
       label(l.text||"",(w+gap)/2,h/2,w-pad*2-gap,color);
       if(type==="chip"&&active)box(0,0,w,h,r,accent,true);
     }
-    if(raised){c.globalAlpha*=.22;box(0,0,w,h,r,color)}
-  }
-}
-
-export function controlState(layer,previous,ratio){
-  const x=Math.max(0,Math.min(1,ratio));
-  switch(layer.component){
-    case "tabs":case "nav":{
-      const n=labels(layer).length;
-      return {index:Math.max(0,Math.min(n-1,Math.floor(x*n)))};
-    }
-    case "check":case "radio":case "switch":case "chip":return {state:!(previous?.state??layer.state)};
-    case "slider":return {value:Math.round(x*100)};
-    default:return {pressed:true};
   }
 }

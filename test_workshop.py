@@ -99,6 +99,22 @@ class WorkshopTest(unittest.TestCase):
         self.assertEqual(self.save(2, layers=[layer, widget]).json["rev"], 3)
         self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"]["layers"], [layer, widget])
 
+    def test_preset_parameters_and_author_description(self):
+        def layer(kind, **values):
+            return dict(id=kind, kind=kind, x=0, y=0, w=200, h=200, **values)
+        self.assertEqual(self.save(1, description="字"*501).status_code, 400)
+        self.assertEqual(self.client.get("/fonts").status_code, 403)
+        for invalid in (layer("analog", numerals="bad"), layer("week", direction="diagonal"),
+                        layer("month", showLunar=1), layer("progress", period="second"),
+                        layer("progress", segments=11.5), layer("motif", petals=37),
+                        layer("week", interval=0), layer("analog", rotateFields=True)):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.save(1, layers=[invalid]).status_code, 400)
+        layers = [layer("analog", numerals="roman"), layer("progress", period="quarter", meter="arc"),
+                  layer("week", direction="vertical", weekStart=6, rotateFields=True, interval=2),
+                  layer("month", showLunar=True), layer("motif", motif="bloom", petals=5)]
+        self.assertEqual(self.save(1, description="作者简介", layers=layers).json["rev"], 2)
+
     def test_advanced_lens_is_versioned(self):
         lens = dict(id="lens", kind="ellipse", effect="liquid", optics=2, x=4, y=4, w=80, h=90,
                     depth=25, fresnel=60, magnify=105, dispersion=70)

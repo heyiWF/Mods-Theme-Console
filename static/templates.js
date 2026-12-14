@@ -1,5 +1,4 @@
 import {id, template, draw} from "./render.js";
-import {component} from "./material.js";
 import {surfaces} from "./glass.js";
 
 export const catalog={
@@ -47,7 +46,6 @@ export function starter(kind,key) {
   const date=(pattern,y,size,color,options={})=>field(pattern,15,y,size,color,330,{...middle,...options});
   const panel=(effect,x,y,w,h,radius,fill,opts={})=>
     add("rect",surfaces[effect].name,x,y,w,h,fill,{...surfaces[effect],radius,effect,...opts});
-  const widget=(type,x,y,w,h,extra={})=>layers.push({id:id(),...component(type,accent),x,y,w,h,...extra});
   const wave=(y,height,fill,opts={})=>add("wave","山峦",-18,y,396,height,fill,opts);
   const rule=(x,y,w,fill)=>rect(x,y,w,1,fill);
   const header=(caption,ink)=>{
@@ -68,23 +66,23 @@ export function starter(kind,key) {
     date("HH:mm",222,90,white,{weight:600,spacing:-1});
     date("{农历}   ·   {节气日}",411,15,white);
     field("ss",136,456,26,accent,88,{...middle,font:"monospace"});
-    widget("meter",112,508,136,4,{name:"今日进度",bind:"day",fill:"#555882",radius:2});
+    add("progress","今日进度",112,508,136,4,"#555882",{accent,radius:2});
     text("晨间提醒",55,578,13,accent,155);
     text("07:30",54,598,31,white,150,{weight:600});
-    widget("switch",250,592,52,32,{fill:"#6b7184",onColor:"#16343b",ink:white});
+    add("motif","晨光",250,584,48,48,accent,{motif:"sun",petals:16});
     centered("○    ●    ○",723,10,white);
   }
   if(key==="mono"){
     header("CLOCK  /  01",coal);
-    widget("tabs",22,94,316,44,{text:"时钟|闹钟|计时",fill:"#deddd7",ink:coal,accent:coal});
+    field("EEEE   /   {完整月份} d 日",22,100,20,coal,316,{...middle});
     orb(29,180,302,302,"#e4e2da");
     add("ring","轮廓",48,199,264,264,"#cfcdc4",{strokeWidth:2});
     add("arc","弧形刻度",48,199,264,264,accent,{start:-130,sweep:196,strokeWidth:10});
     date("HH:mm",278,70,coal,{weight:700,spacing:-1});
     date("MM / dd    E",380,15,coal,{weight:600});
-    widget("list",22,530,316,72,{text:"工作日闹钟\n周一至周五",fill:white,ink:coal});
-    widget("list",22,613,316,72,{text:"睡眠提醒\n每天  23:00",fill:white,icon:"moon",ink:coal});
-    widget("fab",150,708,60,60,{radius:30,shadow:6});
+    add("week","本周",22,524,316,82,coal,{accent,size:18,todayMark:"ring"});
+    add("progress","年度进度",22,650,316,26,"#deddd7",{accent,period:"year",meter:"blocks",segments:36});
+    field("{农历} · {节气}",20,720,17,coal,320,{...middle});
   }
   if(key==="sunrise"){
     rect(0,0,360,800,"#81518d",0,{gradient:"#ffb178",angle:84,locked:true});
@@ -92,24 +90,24 @@ export function starter(kind,key) {
     wave(369,180,"#b16873");wave(416,199,"#854265",{flipX:true});
     wave(478,160,"#552e52");rect(0,633,360,170,"#552e52");
     panel("frost",36,83,288,288,144,"#442946",{tint:32,backdrop:12});
-    add("analog","暮色表盘",50,97,260,260,white,{accent:"#ffdc80",seconds:true});
+    add("analog","暮色表盘",50,97,260,260,white,{accent:"#ffdc80",seconds:true,numerals:"quarters",hourHand:"kite",minuteHand:"needle"});
     date("HH:mm:ss",496,45,white,{weight:600});
     date("MM / dd   ·   EEEE",573,18,white);
     centered("D U S K    B A Y",676,11,accent,{spacing:2});
-    widget("chip",121,716,118,36,{text:"睡眠模式",icon:"moon",fill:"#714769",ink:accent});
+    field("{月相}",121,716,20,accent,118,{...middle});
   }
   if(key==="iris"){
     const ink="#232749";
     header("AGENDA",ink);
     field("{完整月份}",22,78,39,ink,230,{weight:700});
-    widget("chip",244,91,91,34,{text:"今天",ink:accent,fill:"#e1e1fc"});
+    field("EEEE",239,95,17,accent,96,{align:"right"});
     rect(17,158,326,306,white,30);
-    add("month","当月",32,179,296,262,ink,{accent,size:15,weekStart:1});
+    add("month","当月",32,179,296,262,ink,{accent,size:15,weekStart:1,showLunar:true,showTerm:true,rotateFields:true});
     field("d 日  ·  EEEE",25,488,18,ink,247,{weight:600});
-    widget("badge",290,490,39,23,{text:"02"});
-    widget("list",18,532,324,69,{text:"设计评审\n09:00 – 09:40",icon:"time",fill:"#dcdefe"});
-    widget("list",18,613,324,69,{text:"散步\n17:30 – 18:00",icon:"sun",fill:"#ffdfce",accent:"#ab4a32"});
-    widget("nav",18,708,324,68,{fill:white,index:1});
+    field("MM",282,490,16,accent,52,{align:"right"});
+    field("{农历}    {干支日}",25,542,21,ink,310);
+    field("{节气日}",25,603,17,accent,310);
+    add("progress","本月进度",26,701,308,18,"#dcdaf3",{accent,period:"month",meter:"dots",segments:31});
   }
   if(key==="horizon"){
     rect(0,0,360,800,bg,0,{gradient:"#63386f",angle:96,locked:true});
@@ -127,7 +125,7 @@ export function starter(kind,key) {
       text(time,43,y,15,accent,66,{font:"monospace"});
       rect(120,y,3,24,accent,2);text(label,146,y,16,white,145);
     }
-    widget("button",96,695,168,49,{text:"新建日程",icon:"add",ink:"#30193c"});
+    field("{月相}   ·   {节气日}",25,697,16,white,310,{...middle});
   }
   if(key==="paper"){
     const ink="#382d24";
@@ -192,11 +190,11 @@ export function starter(kind,key) {
     date("dd",168,62,accent,{font:"Georgia"});
     date("{完整月份}",255,15,ink);
     date("{农历}   ·   {节气日}",395,21,ink,{weight:600});
-    widget("card",20,463,320,167,{text:"",icon:"none",fill:white});
+    rect(20,463,320,167,white,30);
     field("宜   {宜}",44,478,15,ink,272,{h:43,wrap:true});
     field("忌   {忌}",44,530,15,accent,272,{h:43,wrap:true});
     field("{冲煞}",44,584,14,ink,272);
-    widget("tabs",32,683,296,45,{text:"黄历|节日|月相",fill:"#f3d7e2"});
+    field("{星座}    {节气}",32,683,19,ink,296,{...middle});
     date("yyyy / MM / dd    EEEE",752,12,accent);
   }
   return {...base,background:bg,accent,layers};

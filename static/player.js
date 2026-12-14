@@ -1,6 +1,5 @@
-import {draw,adapt,dims,frame} from "./render.js";
+import {draw} from "./render.js";
 import {catalog,starter} from "./templates.js";
-import {controlState} from "./material.js";
 import {unpack} from "./pack.js";
 
 const $=id=>document.getElementById(id);
@@ -9,14 +8,13 @@ const kind=new URLSearchParams(location.search).get("kind");
 const lang=navigator.language.startsWith("zh")?0:1;
 const t=(zh,en)=>lang?en:zh;
 $("pick").firstElementChild.textContent=t("打开文件","Open");
-const states=new Map();
-let doc,media=new Map(),screen,device=false,hold=null,stamp=0,busy=false,slider=null;
+let doc,media=new Map(),screen,device=false,hold=null,stamp=0,busy=false;
 let cleanup=()=>{},notice="";
 function resize(){
   const box=canvas.parentElement;
   const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight);
   // The controls reduce the available preview area, not the device aspect ratio.
-  const source=device?{
+  const source=installed?{width:Math.round(w*devicePixelRatio),height:Math.round(h*devicePixelRatio),dpi:160*devicePixelRatio}:device?{
     width:Math.round((window.screen.width||w)*devicePixelRatio),
     height:Math.round((window.screen.height||h)*devicePixelRatio),
     dpi:160*devicePixelRatio
@@ -31,7 +29,7 @@ function resize(){
 }
 function paint(){
   delete canvas.dataset.engine;
-  draw(ctx,doc,screen,hold||new Date(),media,states);
+  draw(ctx,doc,screen,hold||new Date(),media);
   $("freeze").textContent=hold?t("实时","Live"):t("定格","Freeze");
   if(!busy)$("info").textContent=notice || screen.width+" × "+screen.height+" · "+(canvas.dataset.engine||"Canvas 2D");
 }
@@ -43,7 +41,7 @@ function sync(){
 }
 function show(next,items=new Map(),dispose=()=>{}){
   const previous=[doc,media,cleanup];
-  doc=next;media=items;states.clear();slider=null;notice="";
+  doc=next;media=items;notice="";
   try{resize()}catch(error){
     [doc,media]=previous;
     if(doc)resize();
@@ -99,6 +97,7 @@ async function openDesign(blob){
         if(pixels>32000000)throw Error("媒体总像素超出预览限制");
       }
     }
+    if(installed?.startsWith("manual"))for(const l of next.layers)l.font="StudioOverride";
     show(next,items,dispose);
     if(!imported.parentElement)choices.add(imported);
     imported.text=blob.name;choices.value="";
@@ -117,31 +116,38 @@ file.onchange=async()=>{
   }finally{file.disabled=choices.disabled=busy=false}
 };
 
-function activate(event,dragging){
-  const box=canvas.getBoundingClientRect(),[w,h]=dims(screen),bounds=frame(doc,screen);
-  const x=(event.clientX-box.left)*w/box.width,y=(event.clientY-box.top)*h/box.height;
-  if(!dragging&&(x<bounds.x||x>bounds.x+bounds.w||y<bounds.y||y>bounds.y+bounds.h))return;
-  for(const item of dragging?[slider]:doc.layers.slice().reverse()){
-    if(item.hidden)continue;
-    const l=adapt(item,doc,screen),a=(l.rotation||0)*Math.PI/180;
-    const dx=x-l.x-l.w/2,dy=y-l.y-l.h/2;
-    const u=(dx*Math.cos(a)+dy*Math.sin(a))/l.w,v=(dy*Math.cos(a)-dx*Math.sin(a))/l.h;
-    if(!dragging&&(Math.abs(u)>.5||Math.abs(v)>.5))continue;
-    if(l.kind!=="material")return;
-    const state=controlState(l,states.get(l.id),.5+(l.flipX?-u:u));
-    states.set(l.id,state);
-    if(l.component==="slider"){slider=item;canvas.setPointerCapture(event.pointerId)}
-    if(state.pressed)setTimeout(()=>{if(states.get(l.id)===state){states.delete(l.id);paint()}},230);
-    paint();return;
+const installed=new URLSearchParams(location.search).get("installed");
+async function displayInstalled(){
+  document.body.classList.add("installed");
+  try{
+    const response=await fetch("./installed.mods");
+    if(!response.ok)throw Error("Missing local theme");
+    if(installed.startsWith("manual")){
+      // unicode-range applies within a mixed string, including time + Han characters.
+      for(const [key,ranges] of [
+        ["zh","U+2E80-303F,U+31C0-31EF,U+3400-4DBF,U+4E00-9FFF,U+F900-FAFF,U+FF01-FF60,U+20000-323AF"],
+        ["other","U+0-2E7F,U+3040-31BF,U+31F0-33FF,U+4DC0-4DFF,U+A000-F8FF,U+FB00-FF00,U+FF61-1FFFF,U+323B0-10FFFF"]
+      ]){
+        if(!installed.includes(key))continue;
+        const source=await fetch("./"+key+".font");
+        if(!source.ok)throw Error("Missing local typeface");
+        const face=new FontFace("StudioOverride",await source.arrayBuffer(),{unicodeRange:ranges});
+        document.fonts.add(await face.load());
+      }
+    }
+    device=true;
+    await openDesign(await response.blob());
+    document.body.dataset.ready="true";
+  }catch{
+    document.body.classList.remove("installed");
+    $("info").textContent=notice=t("文件损坏，请重新下载主题","Download the theme again");
   }
 }
-canvas.onpointerdown=e=>{sync();activate(e,false)};
-canvas.onpointermove=e=>{if(slider)activate(e,true)};
-canvas.onpointerup=canvas.onpointercancel=()=>{slider=null};
-pick();
-new ResizeObserver(resize).observe(canvas.parentElement);
+if(installed)displayInstalled();
+else pick();
+new ResizeObserver(()=>{if(doc)resize()}).observe(canvas.parentElement);
 function tick(now){
-  if(!hold&&!busy&&!document.hidden){
+  if(doc&&!hold&&!busy&&!document.hidden){
     const moving=doc.layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS")));
     if(now-stamp>(moving?50:500)){
       paint();stamp=now;

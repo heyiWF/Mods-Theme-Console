@@ -86,3 +86,14 @@ body.preview{grid-template-columns:1fr}body.preview aside,body.preview #overlay,
 .divider:after{content:'↔';position:absolute;top:50%;transform:translate(-50%,-50%);background:white;box-shadow:0 2px 6px #110d3338;border-radius:20px;padding:4px 7px}
 .split-labels{display:flex;align-items:center;justify-content:space-between;margin:6px 0 12px}
 .wipe{display:block;width:100%;padding:0;margin:16px 0}
+
+.showcase{border-bottom:1px solid #efeff5;padding:6px 0}
+.showcase summary{cursor:pointer;font-size:12px;font-weight:600;padding:7px 2px;color:#484169}
+.blocks.examples{grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 0 10px}
+.examples canvas{display:block;position:static;width:100%;height:auto}
+.examples button{background:#f8f8fc;color:#332c51}
+.font-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+.font-actions button{font-size:12px;padding:7px 2px}
+#content .face-list{display:block;width:100%;height:220px;margin:12px 0}
+.font-entry{display:grid;grid-template-columns:1fr auto;gap:4px;padding:12px 0;border-bottom:1px solid #e4e5ef}
+.font-entry small{grid-column:1}.font-entry button{grid-row:1/3;grid-column:2}

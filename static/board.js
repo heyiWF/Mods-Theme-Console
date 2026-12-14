@@ -1,7 +1,7 @@
 import {pack} from "./pack.js";
 import {starter,gallery} from "./templates.js";
 import {surfaces,advancedDefaults,finishes} from "./glass.js";
-import {component,components,icons,drawComponent,controlState} from "./material.js";
+import {examples,paintElement,settings,fallback} from "./elements.js";
 import {id, names, dims, fonts, draw, adapt, frame} from "./render.js";
 import {groups, presets} from "./fields.js";
 
@@ -10,7 +10,6 @@ const cfg=JSON.parse($("config").textContent);
 const canvas=$("canvas"), ctx=canvas.getContext("2d"), stage=$("stage"), sheet=$("sheet");
 const overlay=$("overlay"), guides=overlay.getContext("2d"), panel=$("inspector");
 const editable=cfg.canEdit;
-const simulation=new Map();
 let doc=cfg.doc.schema?cfg.doc:starter(cfg.kind,cfg.doc.preset);
 let screen=doc, zoom=1, offset=[0,0], preview=false, selection=[], tool=editable?"select":"pan", space=false;
 let drag=null, snapLines=[], clipboard=[], side="props", history=[], future=[], toastTimer, saveTimer, saving, conflict=false;
@@ -173,9 +172,13 @@ on("share",()=>{
 on("submit",()=>{
   const box=dialog("提交给运营人员","提交后将锁定该版本，直至上架或驳回。完整画板和引用的素材将随审核版本发布。现有原生模板只读取兼容样式，请确认所有素材均可公开分发。");
   const message=el("p",box);
+  const summary=el("textarea",box);summary.value=doc.description||"";
+  summary.maxLength=500;summary.placeholder="主题简介 · 介绍你的设计和推荐用法（最多 500 字）";
+  summary.setAttribute("aria-label","主题简介");
   const send=btn(box,"确认提交",async()=>{
     send.disabled=true;
     try {
+      if(summary.value!==(doc.description||"")){doc.description=summary.value;changed(false)}
       if(!await save())throw Error($("state").textContent);
       if(doc.layers.some(l=>l.kind==="video"&&!l.hidden&&media.get(l.asset)?.readyState<2))throw Error("请等待视频解码完成或替换无法播放的素材");
       if(failures.size&&doc.layers.some(l=>failures.has(l.asset)||failures.has(l.font)))throw Error("部分素材无法解码，请替换后提交");
@@ -187,7 +190,7 @@ on("help",()=>{
   const box=dialog("快捷键与字段格式");
   for(const line of [
     "材质会采样下方已绘制的内容。选择矩形或椭圆可切换背景模糊、毛玻璃和液态玻璃。",
-    "预览时可操作 Material 开关、复选框、单选框、标签、滑杆、分段按钮与导航栏。结束预览时自动还原。",
+    "预览为非交互展示。可在表盘、日历、时间进度和文字中分别选择推荐字体。",
     "V 选择　P 画笔　H 平移　空格拖动画布　滚轮缩放　0 适应",
     "按住 Shift 多选，拖动空白框选。Alt 暂停吸附。方向键微调，Shift 加速，Delete 删除。",
     "Ctrl / ⌘ + S 保存、C / V 复制粘贴、D 创建副本、Z 撤销、Shift Z 重做、A 全选。[ / ] 调整层级。",
@@ -229,22 +232,22 @@ function kits(parent,q){
       draggable(b,data);
     }
   }
-  const controls=Object.entries(components).filter(([key,p])=>(p[0]+"material Material "+key).includes(q));
-  if(controls.length&&["all","elements"].includes(category)){
-    el("h3",parent,"Material 3");
-    const grid=el("div",parent,null,"blocks widgets");
-    for(const [type,[label]] of controls){
-      const data={kind:"material",component:type};
-      const b=btn(grid,"",()=>add(data),"",label);
-      b.dataset.key=type;
-      const canvas=el("canvas",b);canvas.width=134;canvas.height=64;
-      const c=canvas.getContext("2d"),l=component(type);
-      const factor=Math.min(125/l.w,49/l.h);
-      c.translate((134-l.w*factor)/2,(64-l.h*factor)/2);c.scale(factor,factor);
+  for(const [kind,title] of Object.entries({analog:"表盘",month:"月历",week:"周历",progress:"时间进度",motif:"Material 造型"})){
+    const list=Object.entries(examples).filter(([id,l])=>l.kind===kind&&("material "+title+l.name+id).toLowerCase().includes(q));
+    if(!list.length||!["all",kind==="motif"?"shapes":"elements"].includes(category))continue;
+    const group=el("details",parent,null,"showcase");
+    group.open=!!q||category!=="all"||kind==="analog";
+    el("summary",group,title+" · "+list.length);
+    const grid=el("div",group,null,"blocks examples");
+    for(const [key,l] of list){
+      const data={kind,example:key},b=btn(grid,"",()=>add(data),"",l.name);
+      b.dataset.key=key;
+      const canvas=el("canvas",b);canvas.width=172;canvas.height=142;
+      const c=canvas.getContext("2d"),factor=Math.min(160/l.w,132/l.h);
+      c.translate((172-l.w*factor)/2,(142-l.h*factor)/2);c.scale(factor,factor);
       c.lineCap="round";c.fillStyle=l.fill;
-      drawComponent(c,{...l,sx:1,sy:1});
-      el("span",b,label);
-      draggable(b,data);
+      paintElement(c,{...l,sx:1,sy:1},new Date(2026,7,7,10,8,37),"zh-CN","sans-serif");
+      el("span",b,l.name);draggable(b,data);
     }
   }
 }
@@ -318,11 +321,11 @@ function setEffect(item,effect){
 }
 on("templates",()=>{
   if(!canDraw())return toast("请先返回原始画板");
-  const box=dialog("选择画板模板","替换当前图层与配色，保留项目名称、原生模板和素材库。可用撤销恢复当前设计。");
+  const box=dialog("选择画板模板","替换当前图层与配色，保留项目名称、简介、原生模板和素材库。可用撤销恢复当前设计。");
   const grid=el("div",box,null,"preset-grid");
   gallery(grid,cfg.kind,key=>{
     if(!canDraw()||conflict)return toast("请先处理版本冲突");
-    doc={...starter(cfg.kind,key),renderer:doc.renderer};
+    doc={...starter(cfg.kind,key),renderer:doc.renderer,description:doc.description||""};
     screen=doc;selection=[];side="props";$("modal").close();
     setTool("select");changed();fit();
   });
@@ -369,14 +372,14 @@ function add(data,point) {
   if(doc.layers.length>=160)return toast("图层数已达上限");
   const {kind:k,field,asset}=data;
   if(!Object.hasOwn(names,k)||asset&&!Object.hasOwn(cfg.files,asset))return;
-  if(k==="material"&&!Object.hasOwn(components,data.component))return;
+  if(k==="material"||data.example&&(!Object.hasOwn(examples,data.example)||examples[data.example].kind!==k))return;
   if(data.effect&&(!Object.hasOwn(surfaces,data.effect)||k!=="rect"))return;
   if(data.effect&&doc.layers.filter(l=>l.effect&&l.effect!=="none").length>=12)return toast("背景材质上限 12 层");
   if(k==="video"&&doc.layers.filter(l=>l.kind==="video").length>=3)return toast("视频上限 3 层");
   const [w,h]=dims(doc),[x,y]=point||[w/2,h/2];
   const size=Math.min(w,h)*.28;
   const l={id:id(),kind:k,name:field||names[k],w:size,h:size,fill:doc.accent};
-  if(k==="material")Object.assign(l,component(data.component));
+
   if(data.effect){
     Object.assign(l,{w:w*.76,h:Math.min(h*.35,w*.42),name:surfaces[data.effect].name,radius:32,fill:"#ffffff"});
     setEffect(l,data.effect);
@@ -389,11 +392,13 @@ function add(data,point) {
   }
   if(k==="progress"||k==="line")Object.assign(l,{w:w*.55,h:6,fill:k==="progress"?"#9699a9":l.fill});
   if(k==="arc"||k==="ring"||k==="line")l.strokeWidth=4;
+  if(data.example)Object.assign(l,examples[data.example]);
   if(asset){
     const file=cfg.files[asset];
     if(file.mime.startsWith("font/")){
-      if(unlocked().some(l=>["text","field","month","week"].includes(l.kind))){
-        for(const item of unlocked())item.font=asset;changed();return;
+      const targets=unlocked().filter(l=>["text","field","month","week","analog","progress"].includes(l.kind));
+      if(targets.length){
+        for(const item of targets)item.font=asset;changed();return;
       }
       Object.assign(l,{kind:"text",font:asset,text:"时间的形状",size:28,w:w*.8,h:64});
     }else Object.assign(l,{asset,w:w*.65,h:w*.45});
@@ -477,6 +482,51 @@ async function upload(files,point) {
     }catch(e){toast(e.message)}
   }
 }
+on("local-font",async()=>{
+  if(!window.queryLocalFonts)return toast("请用支持本机字体访问的桌面浏览器和 HTTPS 或 localhost，也可上传 TTF / OTF。");
+  try{
+    const faces=await window.queryLocalFonts();
+    const box=dialog("本机字体","列表只在本机展示。确认导入后，所选字体文件会上传到项目，分享或发布时随作品分发。");
+    const search=el("input",box);search.placeholder="搜索字体名称";
+    const list=el("select",box);list.size=9;list.className="face-list";
+    function filter(){
+      list.replaceChildren();
+      faces.forEach((face,i)=>{
+        if((face.fullName+" "+face.family+" "+face.postscriptName).toLowerCase().includes(search.value.trim().toLowerCase()))list.add(new Option(face.fullName,i));
+      });
+      if(list.options.length)list.selectedIndex=0;
+    }
+    filter();search.oninput=filter;
+    const label=el("label",box),ok=el("input",label);ok.type="checkbox";
+    label.append(" 我有权上传并重新分发此字体");
+    btn(box,"导入选中字体",async()=>{
+      if(!ok.checked||!list.value)return toast("请选中字体并确认授权");
+      try{
+        const face=faces[Number(list.value)],blob=await face.blob();
+        $("content").closest("dialog").close();
+        await upload([new File([blob],face.fullName,{type:blob.type})]);
+      }catch{toast("无法读取该字体，可手动上传独立字体文件")}
+    },"primary");
+  }catch{toast("未获得字体访问权限。可手动上传有分发许可的 TTF 或 OTF。")}
+});
+on("shop-font",async()=>{
+  try{
+    const {items}=await request("fonts",{});
+    const box=dialog("商店字体","选择一款字体导入项目。选中文字、表盘、进度或日历图层时，会将它设为该图层的推荐字体。");
+    if(!items.length)el("p",box,"当前产品还没有上架字体。");
+    for(const f of items){
+      const row=el("div",box,null,"font-entry");el("strong",row,f.title);
+      el("small",row,f.author+" · "+f.license+" · "+Math.ceil(f.size/1024)+" KiB");
+      btn(row,"使用",async()=>{
+        try{
+          const file=await request("use-font",{digest:f.sha256});
+          cfg.files[file.digest]=file;assets();$("content").closest("dialog").close();
+          add({kind:"text",asset:file.digest});toast("已导入 "+file.label);
+        }catch(e){toast(e.message)}
+      });
+    }
+  }catch(e){toast(e.message)}
+});
 on("upload",()=>$("files").click());
 if($("files"))$("files").onchange=e=>{upload(Array.from(e.target.files));e.target.value=""};
 function layers(){
@@ -551,7 +601,7 @@ $("device").onchange=e=>{
 on("rotate",()=>{$("device").value="自定义";simulate({width:screen.height,height:screen.width,dpi:screen.dpi})});
 on("now",()=>{$("time").value="";render()});
 on("preview",()=>{
-  preview=!preview;simulation.clear();
+  preview=!preview;
   document.body.classList.toggle("preview",preview);$("preview").textContent=preview?"结束预览":"▷ 预览";
   fit();refreshUI();
 });
@@ -568,6 +618,7 @@ function inspect(){
   function section(title,obj=layer,allowed=canDraw()&&!obj?.locked){
     sec=el("section",panel);el("h3",sec,title);box=el("div",sec,null,"pair");target=obj;canEdit=allowed;
   }
+  const wholeNumbers=["petals","interval","segments"];
   function prop(key,label,type="number",fallback=0,min=-8192,max=8192,full=false){
     const obj=target,allowed=canEdit,value=obj[key]??fallback;
     const row=el("label",box,label,full?"full":""),choices=typeof type==="object";
@@ -582,8 +633,10 @@ function inspect(){
     const resize=["width","height","dpi"].includes(key);
     function update(){
       if(!allowed)return;
-      const v=type==="checkbox"?input.checked:type==="number"||key==="weekStart"||key==="weight"?
+      let v=type==="checkbox"?input.checked:type==="number"||key==="weekStart"||key==="weight"?
         clamp(Number(input.value),min,max):input.value;
+      if(wholeNumbers.includes(key))input.value=v=Math.round(v);
+      const reshape=key==="direction"||key==="meter";
       if(resize){
         const next={width:screen.width,height:screen.height,dpi:screen.dpi,[key]:Math.round(v)};
         if(next.width*next.height>20000000){toast("设备上限 2000 万像素");inspect();return}
@@ -593,12 +646,23 @@ function inspect(){
         obj[key]=next[key];changed();fit();return;
       }
       for(const l of obj===layer?unlocked():[obj]){
-        if(["variant","icon","state","onColor","ink"].includes(key)&&l.kind!=="material")continue;
-        if(key==="bind"&&l.component!==layer.component)continue;
+        if(l.kind!==layer?.kind&&Object.hasOwn(settings(layer?.kind),key))continue;
+        if(key==="font"&&!["text","field","analog","week","month","progress"].includes(l.kind))continue;
+        if(reshape){
+          // Keep the centre fixed, including on rotated layers.
+          const shape=x=>["ring","arc","orbit"].includes(x)?"round":x==="vertical"?"vertical":"horizontal";
+          const before=shape(l[key]),after=shape(v);
+          if(before!==after){
+            const long=Math.max(l.w,l.h),short=before==="round"?Math.min(long,Math.max(4,long/8)):Math.min(l.w,l.h);
+            const w=after==="vertical"?short:long,h=after==="horizontal"?short:long;
+            l.x=rounded(l.x+(l.w-w)/2);l.y=rounded(l.y+(l.h-h)/2);
+            l.w=rounded(w);l.h=rounded(h);
+          }
+        }
         if(key==="wrap"&&!["field","text"].includes(l.kind))continue;
         l[key]=v;
       }
-      changed(false);
+      changed(reshape);
     }
     if(type==="text"||type==="textarea"||type==="color")input.oninput=update;else input.onchange=update;
     return input;
@@ -617,9 +681,7 @@ function inspect(){
     el("span",caption,unit.trim());
     function apply(value){
       for(const l of unlocked()){
-        if(key==="value"||key==="index"){
-          if(l.component!==layer.component)continue;
-        }else if(key!=="blur"){
+        if(key!=="blur"){
           if(!l.effect||l.effect==="none")continue;
           if(Object.hasOwn(advancedDefaults,key)&&l.optics!==2)continue;
           if(["bend","thickness","light"].includes(key)&&l.effect!=="liquid")continue;
@@ -650,6 +712,8 @@ function inspect(){
     el("p",sec,"模拟设备不改变文档。点击适应可完整查看，点击缩放百分比按实际像素检查。");
     btn(sec,"返回原始画板",()=>{$("device").selectedIndex=0;simulate(null)},"secondary");
   }else if(side==="page"||!layer){
+    section("商店资料",doc,canDraw());
+    prop("description","主题简介","textarea","",0,0,true).maxLength=500;
     dimensions(doc,canDraw());
     prop("mode","屏幕适配",{fit:"等比完整",cover:"等比裁切",stretch:"拉伸铺满",adaptive:"锚点布局"},"fit",0,0,true);
     prop("locale","语言",{"zh-CN":"简体中文","zh-TW":"繁體中文","en-US":"English","ja-JP":"日本語","ko-KR":"한국어"},"zh-CN",0,0,true);
@@ -681,7 +745,7 @@ function inspect(){
         },"",idx<3?"水平对齐":"垂直对齐");
       }
     }
-    if(k==="text"||k==="field"||k==="month"||k==="week"){
+    if(["text","field","month","week","analog","progress"].includes(k)){
       section("文字与字段");
       if(k==="text")prop("text","文本内容","textarea","",0,0,true);
       if(k==="field"){
@@ -693,12 +757,18 @@ function inspect(){
       }
       const choices=Object.fromEntries(fonts.map(f=>[f,f]));
       for(const f of Object.values(cfg.files))if(f.mime.startsWith("font/"))choices[f.digest]=f.label;
-      prop("font","字体",choices,"sans-serif",0,0,true);
+      prop("font","本图层推荐字体",choices,"sans-serif",0,0,true);
+      if(canEdit){
+        btn(box,"商店字体",()=>$("shop-font").click(),"secondary");
+        btn(box,"本机字体",()=>$("local-font").click(),"secondary");
+      }
+      if(!["analog","progress"].includes(k)){
       prop("size","字号 dp","number",18,1,1200);prop("weight","字重",[100,200,300,400,500,600,700,800,900],400);
       prop("spacing","字距","number",0,-30,100);prop("lineHeight","行高","number",1.25,.2,5).step=.05;
       prop("align","对齐",{left:"左对齐",center:"居中",right:"右对齐"},"center");prop("italic","斜体","checkbox");
       if(k==="text"||k==="field")prop("wrap","自动换行","checkbox",false);
       if(k==="month"||k==="week")prop("weekStart","每周起始",{"0":"周日","1":"周一","6":"周六"},1);
+      }else prop("weight","字重",[100,200,300,400,500,600,700,800,900],600);
     }
 
     if(k==="rect"||k==="ellipse"){
@@ -760,31 +830,23 @@ function inspect(){
       }
     }
     if(k==="material"){
-      const t=l.component;
-      section("Material 3 · "+components[t][0]);
-      const segmented=t==="nav"||t==="tabs";
-      if(!["slider","meter","switch","check","radio","spinner","fab"].includes(t)){
-        prop("text",segmented?"选项 · 用 | 分隔，最多五个":"文字","textarea","",0,0,true);
-        prop("size","字号 dp","number",14,6,160);
-        prop("weight","字重",[300,400,500,600,700,800,900],600);
-      }
-      if(["button","chip","fab","card","banner","input","list"].includes(t)){
-        prop("icon","图标",icons,"none");
-        prop("variant","样式",{filled:"填充",outlined:"描边",text:"文字"},"filled");
-      }
-      if(["switch","check","radio","chip"].includes(t))prop("state","默认选中","checkbox",true);
-      if(["slider","meter","spinner"].includes(t)){
-        const bind=prop("bind","进度来源",{manual:"固定值",month:"本月",day:"今天",hour:"当前小时",minute:"当前分钟"},"manual",0,0,true);
-        bind.addEventListener("change",inspect);
-        if(!l.bind||l.bind==="manual")range("value","进度",50,0,100,"%");
-      }
-      if(segmented)range("index","选项序号（从 0 开始）",0,0,4,"");
-      prop("accent","强调色","color",doc.accent);
-      prop("ink","文字色","color","#222222");
-      if(["nav","switch","check","tabs"].includes(t))prop("onColor","选中前景","color","#ffffff");
-      el("small",box,"点击预览可试用开关、滑杆和选项。退出后恢复初始值。","full");
+      section("旧版静态图层");
+      el("small",box,"仅保留旧设计外观。可用新元素替换。","full");
     }
-
+    if(["analog","month","week","progress","motif"].includes(k)){
+      section(names[k]+"样式");
+      if(k==="progress")prop("weekStart","每周起始",{"0":"周日","1":"周一","6":"周六"},1);
+      for(const [key,rule] of Object.entries(settings(k))){
+        const [label,type,upper]=rule,v=fallback(rule,{accent:doc.accent,fill:doc.accent,...l});
+        if(key==="hourHand")section("指针 · 以表盘半径为 100");
+        if(key==="showLunar")section("副行字段 · 按优先级或轮播");
+        if(key==="ticks")section("刻度");
+        if(key==="numerals")section("数字");
+        if(typeof type==="number")prop(key,label,"number",v,type,upper).step=wholeNumbers.includes(key)?1:.5;
+        else prop(key,label,type==="bool"?"checkbox":type,v);
+      }
+      if(k==="month"||k==="week")el("small",box,"不轮播时优先显示节日、节气，再依次使用农历、干支、月相、生肖。空字段自动跳过。","full");
+    }
     section("外观");
     if(["image","video"].includes(k))prop("fit","缩放",{cover:"裁切",contain:"完整",stretch:"拉伸"},"cover",0,0,true);
     else {
@@ -794,7 +856,7 @@ function inspect(){
       if(l.gradient)prop("angle","渐变角度","number",0,-360,360);
     }
     if(["week","month","analog","progress"].includes(k))prop("accent","强调色","color",doc.accent);
-    if(k==="analog")prop("seconds","秒针","checkbox",true);
+
     if(k==="polygon"||k==="star")prop("sides","边 / 角数","number",5,3,64);
     if(k==="arc"){prop("start","起始角","number",-90,-360,360);prop("sweep","扫过角度","number",230,1,360)}
     if(["rect","image","video","progress","material"].includes(k))prop("radius","圆角","number",0,0,4096);
@@ -847,7 +909,7 @@ function render(){
   cancelAnimationFrame(scheduled);scheduled=null;
   syncVideos();
   delete canvas.dataset.engine;
-  draw(ctx,doc,screen,previewTime(),media,simulation,drag?.type==="move"||drag?.type==="resize");
+  draw(ctx,doc,screen,previewTime(),media,drag?.type==="move"||drag?.type==="resize");
   $("engine").textContent=canvas.dataset.engine?"增强折射 · "+canvas.dataset.engine:"";
   guides.resetTransform();guides.clearRect(0,0,overlay.width,overlay.height);
   if(preview)return;
@@ -898,29 +960,12 @@ function hit(l,x,y){
     Math.abs(dy*Math.cos(a)-dx*Math.sin(a))<=l.h/2+1;
 }
 
-function activate(l,x,y){
-  const a=(l.rotation||0)*Math.PI/180;
-  const u=.5+((x-l.x-l.w/2)*Math.cos(a)+(y-l.y-l.h/2)*Math.sin(a))*(l.flipX?-1:1)/l.w;
-  const state=controlState(l,simulation.get(l.id),u);
-  simulation.set(l.id,state);
-  if(state.pressed)setTimeout(()=>{if(simulation.get(l.id)===state){simulation.delete(l.id);render()}},230);
-  scheduleRender();
-}
-
 stage.onpointerdown=e=>{
   if(e.button===2||drag)return;
   stage.setPointerCapture(e.pointerId);
   const [x,y]=coords(e),items=unlocked().filter(l=>!l.hidden);
   const area=frame(doc,screen);
   const inside=x>=area.x&&y>=area.y&&x<=area.x+area.w&&y<=area.y+area.h;
-  if(inside&&preview&&!space&&e.button===0){
-    const hitLayer=doc.layers.slice().reverse().map(l=>adapt(l,doc,screen)).find(l=>hit({...l,locked:false},x,y));
-    if(hitLayer?.kind==="material"){
-      activate(hitLayer,x,y);
-      if(hitLayer.component==="slider")drag={type:"control",layer:hitLayer};
-      return;
-    }
-  }
   if(inside&&!editable&&!preview&&e.button===0&&!space){
     const l=doc.layers.slice().reverse().find(l=>hit({...adapt(l,doc,screen),locked:false},x,y));
     if(l){choose(l);return}
@@ -961,7 +1006,6 @@ function snap(axis,len,delta,size){
 }
 stage.onpointermove=e=>{
   const d=drag;if(!d)return;
-  if(d.type==="control"){activate(d.layer,...coords(e));return}
   if(d.type==="pan"){
     offset=[d.offset[0]+e.clientX-d.x,d.offset[1]+e.clientY-d.y];layout();return;
   }
@@ -999,7 +1043,7 @@ stage.onpointercancel=stage.onpointerup=()=>{
     doc.layers.push({...b,kind:"path",id:id(),fill:doc.accent,strokeWidth:3,
       points:d.points.map(([x,y])=>[(x-b.x)/b.w,(y-b.y)/b.h])});selection=[doc.layers.at(-1).id];
   }
-  if(!["pan","control"].includes(d.type))changed();
+  if(d.type!=="pan")changed();
 };
 window.onkeydown=e=>{
   if($("modal").open)return;

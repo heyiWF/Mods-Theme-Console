@@ -20,7 +20,7 @@
 <div id="filters"><input type="search" placeholder="搜索组件、形状、字段…" aria-label="搜索组件" id="search">
 <div class="sections">{% for code,label in [("all","全部"),("surfaces","材质"),("elements","组件"),("shapes","形状"),("fields","字段")] %}<button data-section="{{code}}" aria-pressed="{{ 'true' if code=='all' else 'false' }}">{{label}}</button>{% endfor %}</div></div><div id="palette"></div></div>
 <div id="layers" hidden></div><div id="media" hidden>
-{% if config.canEdit %}<button id="upload" class="secondary">＋ 上传素材</button><input type="file" id="files" hidden multiple accept=".png,.jpg,.jpeg,.webp,.ttf,.otf,.mp4,.webm">
+{% if config.canEdit %}<div class="font-actions"><button id="shop-font" class="secondary">商店字体</button><button id="local-font" class="secondary">本机字体</button></div><button id="upload" class="secondary">＋ 上传素材</button><input type="file" id="files" hidden multiple accept=".png,.jpg,.jpeg,.webp,.ttf,.otf,.mp4,.webm">
 <p>可拖入图片、视频或字体。单个项目最多 80 MiB。仅提交画板引用的素材，请确认已获授权。</p>{% endif %}<div id="assets"></div></div></aside>
 <main><div class="tools">
 <div id="tools">{% if config.canEdit %}<button id="select" title="选择 V">↖</button><button id="pen" title="自由绘制 P">✎</button>{% endif %}<button id="pan" title="平移 H">✥</button></div>

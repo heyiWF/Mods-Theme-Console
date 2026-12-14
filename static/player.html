@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:; font-src blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:; font-src blob:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Mods Studio</title>
 <style>
 *{box-sizing:border-box}
@@ -22,6 +22,12 @@ footer{justify-content:space-between;color:#cdd1f0;font-size:12px}
 output{overflow-wrap:anywhere}
 button{flex-shrink:0}
 @media(max-height:480px){body{display:grid;grid-template-columns:155px 1fr;grid-template-rows:1fr auto}header,footer{flex-flow:column;justify-content:center}main{grid-row:1/3;grid-column:2}select{max-width:100%}}
+.installed{display:block;pointer-events:none}
+.installed header,.installed footer{display:none}
+.installed main{width:100%;height:100%}
+.installed canvas{box-shadow:none}
+.installed:not([data-ready]) main::after{content:"";position:absolute;width:22px;height:22px;border:3px solid #ada0ea45;border-top-color:#c2b8ff;border-radius:50%;animation:loading .9s linear infinite}
+@keyframes loading{to{transform:rotate(360deg)}}
 </style>
 <script type="module" src="./player.js"></script>
 </head>

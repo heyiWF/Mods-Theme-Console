@@ -13,7 +13,7 @@ from check_stack import BASE, API, catalog
 RENDER_CHECK = r"""async () => {
     const {draw,wrapLines}=await import("/static/render.js");
     const {starter,catalog}=await import("/static/templates.js");
-    const {components,component,controlState}=await import("/static/material.js");
+    const {examples,validElement,proportion}=await import("/static/elements.js");
     const c=document.createElement("canvas");
     const ctx=c.getContext("2d",{willReadFrequently:true});
     c.width=c.height=160;
@@ -40,17 +40,24 @@ RENDER_CHECK = r"""async () => {
     paint();
     verify(read(52)>10&&read(52)<24,"inverse transform");
     const dot=rect("indicator",0,160,"#000000");
-    Object.assign(dot,component("meter"),{w:160,h:10,y:75,accent:"#ffffff",fill:"#000000",bind:"minute"});
+    Object.assign(dot,{kind:"progress",w:160,h:10,y:75,accent:"#ffffff",period:"minute"});
     doc.layers=[dot];paint();
     verify(read(110)>240&&read(140)<15,"minute progress");
-    const tab=component("tabs");
-    verify(controlState(tab,null,1).index===2&&tab.index===0,"preview mutation");
+    verify(proportion(now,"year")[1]===366&&proportion(now,"month")[1]===29,"leap year");
     ctx.font="14px sans-serif";
     const lines=wrapLines(ctx,"one two three four five six seven eight",53,2);
     verify(lines.length===2&&lines[1].endsWith("…")&&lines.every(l=>ctx.measureText(l).width<=54),"wrap");
-    for(const type of Object.keys(components)){
-      doc.layers=[{...component(type),id:"control",x:0,y:0}];paint();
+    for(const example of Object.values(examples)){
+      verify(validElement(example),example.name);
+      doc.layers=[{...example,id:"element",x:0,y:0}];paint();
     }
+    // Check actual glyphs, including dates on both sides of a month boundary.
+    const labels=[],write=ctx.fillText.bind(ctx);
+    ctx.fillText=(value,...args)=>{if(typeof value==="string"&&value.length>=2)labels.push(value);write(value,...args)};
+    doc.layers=[{...examples.weekLunar,id:"week",x:0,y:0,interval:2}];
+    for(const second of [0,2])draw(ctx,doc,doc,new Date(2028,1,29,9,0,second),new Map());
+    ctx.fillText=write;
+    verify(labels.length>=14&&labels[0]!==labels[7],"rotating lunar and cyclical dates");
     let count=0;
     for(const [kind,items] of Object.entries(catalog)){
       for(const [key] of items) {
@@ -67,7 +74,7 @@ RENDER_CHECK = r"""async () => {
         }
       }
     }
-    return [Object.keys(components).length,count];
+    return [Object.keys(examples).length,count];
 }"""
 
 
@@ -140,7 +147,7 @@ def main():
             owner.locator("#state").filter(has_text="已保存").wait_for()
             key = owner.url.rsplit("/", 1)[1]
             if kind == "clock":
-                assert owner.evaluate(RENDER_CHECK) == [16, 36]
+                assert owner.evaluate(RENDER_CHECK) == [38, 36]
                 owner.locator("#templates").click()
                 owner.locator("[data-preset=mono]").click()
                 owner.locator("#undo").click()
@@ -158,8 +165,10 @@ def main():
                 owner.locator("button.close").click()
                 owner.locator("[data-prop=bend]").fill("26")
                 owner.locator("[data-section=elements]").click()
-                owner.locator("[data-key=spinner]").click()
-                owner.select_option("[data-prop=bind]", "hour")
+                owner.locator("[data-key=pistachio]").click()
+                owner.select_option("[data-prop=hourHand]", "arrow")
+                owner.locator("[data-key=meter0]").click()
+                owner.select_option("[data-prop=period]", "hour")
                 owner.locator("[data-section=shapes]").click()
                 owner.locator("[data-key=star]").drag_to(owner.locator("#overlay"))
                 owner.locator("[data-prop=sides]").fill("7")
@@ -215,6 +224,7 @@ def main():
                 preview.close()
             owner.screenshot(path="test-results/studio-"+kind+".png")
             owner.locator("#submit").click()
+            owner.locator("#content textarea").fill("简介 " + kind)
             owner.get_by_role("button",name="确认提交").click()
             owner.wait_for_url("**/studio?tab=pending")
             ops.goto(BASE + "/")
@@ -235,12 +245,17 @@ def main():
             response = ops.request.get(f"{API[product]}/v1/designs/{m['id']}/1")
             assert response.ok
             doc = json.loads(response.body())
+            details = ops.request.get(f"{API[product]}/v2/catalog").json()
+            meta = next(x["details"] for x in details["items"] if x["manifest"]["id"] == m["id"])
+            assert meta["description"] == "简介 " + kind
+            assert meta["design"] == hashlib.sha256(response.body()).hexdigest()
             if kind == "clock":
                 assert any(l.get("sides") == 7 for l in doc["layers"])
                 assert any(l.get("effect") == "liquid" and l.get("optics") == 2 and l["bend"] == 26
                            and l["dispersion"] == 68 for l in doc["layers"])
-                assert any(l.get("bind") == "hour" for l in doc["layers"])
-                assert any(l.get("component") == "switch" and l["state"] for l in doc["layers"])
+                assert any(l.get("period") == "hour" for l in doc["layers"])
+                assert any(l.get("hourHand") == "arrow" for l in doc["layers"])
+                assert not any(l["kind"] == "material" for l in doc["layers"])
             if kind == "pro":
                 assert len(doc["resources"]) == 1
                 digest = next(iter(doc["resources"]))
