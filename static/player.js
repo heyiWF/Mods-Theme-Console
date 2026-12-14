@@ -97,7 +97,11 @@ async function openDesign(blob){
         if(pixels>32000000)throw Error("媒体总像素超出预览限制");
       }
     }
-    if(installed?.startsWith("manual"))for(const l of next.layers)l.font="StudioOverride";
+    if(installed?.startsWith("manual"))for(const l of next.layers){
+      l.font="StudioOverride";
+      for(const run of l.runs||[])delete run.font;
+    }
+    if(installed)next.typography=typography;
     show(next,items,dispose);
     if(!imported.parentElement)choices.add(imported);
     imported.text=blob.name;choices.value="";
@@ -117,6 +121,7 @@ file.onchange=async()=>{
 };
 
 const installed=new URLSearchParams(location.search).get("installed");
+const typography={};
 async function displayInstalled(){
   document.body.classList.add("installed");
   try{
@@ -135,6 +140,20 @@ async function displayInstalled(){
         document.fonts.add(await face.load());
       }
     }
+    const rules=await fetch("./typography.json");
+    if(rules.ok){
+      const settings=await rules.json();
+      for(const key of ["time","date","supporting"]){
+        const rule=settings[key];if(!rule)continue;
+        if(rule.font){
+          const response=await fetch("./"+key+".font");
+          if(!response.ok)throw Error("Missing role font");
+          const face=new FontFace("Role"+key,await response.arrayBuffer());
+          document.fonts.add(await face.load());rule.font="Role"+key;
+        }
+        typography[key]=rule;
+      }
+    }
     device=true;
     await openDesign(await response.blob());
     document.body.dataset.ready="true";
@@ -148,7 +167,7 @@ else pick();
 new ResizeObserver(()=>{if(doc)resize()}).observe(canvas.parentElement);
 function tick(now){
   if(doc&&!hold&&!busy&&!document.hidden){
-    const moving=doc.layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS")));
+    const moving=canvas.dataset.textMoving||doc.layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS")));
     if(now-stamp>(moving?50:500)){
       paint();stamp=now;
     }

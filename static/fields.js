@@ -62,8 +62,9 @@ export function values(date, locale) {
     今日进度:((h*3600+min*60+sec)/864).toFixed(1)+"%"};
 }
 
+export const tokens=/''|'(?:[^']|'')*'|\{[^{}]+\}|y+|Y+|M+|d+|D+|E+|HH|H|hh|h|mm|m|ss|s|SSS|a/g;
 export function format(pattern, fields) {
-  const rendered=pattern.slice(0,200).replace(/''|'(?:[^']|'')*'|\{[^{}]+\}|y+|Y+|M+|d+|D+|E+|HH|H|hh|h|mm|m|ss|s|SSS|a/g,
+  const rendered=pattern.slice(0,200).replace(tokens,
     token=>token==="''"?"'":token.startsWith("'")?token.slice(1,-1).replaceAll("''","'"):
       fields[token.startsWith("{")?token.slice(1,-1):
         token[0]==="y"?(token.length===2?"yy":"yyyy"):

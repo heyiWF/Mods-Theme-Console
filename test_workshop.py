@@ -115,6 +115,19 @@ class WorkshopTest(unittest.TestCase):
                   layer("month", showLunar=True), layer("motif", motif="bloom", petals=5)]
         self.assertEqual(self.save(1, description="作者简介", layers=layers).json["rev"], 2)
 
+    def test_text_runs_use_utf16_and_reject_untrusted_properties(self):
+        item = dict(self.doc["layers"][0], kind="text", text="A🌙B", role="supporting",
+                    overflow="marquee", motion="slide_up", speed=40)
+        run = dict(font="Georgia", size=42, weight=600, fill="#ff8800", **{"from":1,"to":3})
+        for changes in ({"to":2},{"to":5},{"size":False},{"size":0},{"font":"url(test)"},{"code":"x"}):
+            self.assertEqual(self.save(1,layers=[dict(item,runs=[{**run,**changes}])]).status_code,400)
+        for changes in ({"role":"bad"},{"speed":5000},{"motion":"script"},{"runs":[run,run]},
+                        {"runs":[dict(run,font="a"*64)]},{"kind":"week"}):
+            self.assertEqual(self.save(1,layers=[{**item,**changes}]).status_code,400)
+        self.assertEqual(self.save(1,layers=[dict(item,runs=[run])]).json["rev"],2)
+        self.assertEqual(self.post(self.path+"/font-check",rev="2").json,{"missing":[]})
+        self.assertEqual(self.post(self.path+"/submit",rev="2").json["draft"],1)
+
     def test_advanced_lens_is_versioned(self):
         lens = dict(id="lens", kind="ellipse", effect="liquid", optics=2, x=4, y=4, w=80, h=90,
                     depth=25, fresnel=60, magnify=105, dispersion=70)

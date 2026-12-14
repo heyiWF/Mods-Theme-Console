@@ -1,3 +1,4 @@
+import {validText,fontRefs} from "./typography.js";
 import {validElement} from "./elements.js";
 import {names} from "./render.js";
 import {components} from "./material.js";
@@ -9,6 +10,7 @@ const types=new Set(["image/png","image/jpeg","image/webp","font/ttf","font/otf"
 const inRange=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
 function expect(test){if(!test)throw Error("设计文件损坏或超出预览限制")}
 function checkDocument(doc){
+  expect(doc && !("typography" in doc));
   expect(doc?.schema===1&&["fit","cover","stretch","adaptive"].includes(doc.mode));
   expect([doc.width,doc.height,doc.dpi].every(Number.isInteger)&&inRange(doc.dpi,72,960)
     &&inRange(doc.width,100,8192)&&inRange(doc.height,100,8192)&&doc.width*doc.height<=20000000);
@@ -21,7 +23,7 @@ function checkDocument(doc){
   for(const l of doc.layers){
     expect(l&&typeof l.kind==="string"&&typeof l.id==="string"&&!ids.has(l.id));
     expect(Object.hasOwn(names,l.kind)&&/^[a-zA-Z0-9_-]{1,48}$/.test(l.id));
-    expect(validElement(l));
+    expect(validElement(l)&&validText(l));
     if(l.kind==="material")expect(Object.hasOwn(components,l.component));
     for(const key of ["text","field","font","format","name"])if(key in l)expect(typeof l[key]==="string");
     for(const key of ["fill","stroke","gradient","ink","onColor","accent"])if(key in l)expect(validColor(l[key]));
@@ -31,6 +33,7 @@ function checkDocument(doc){
     ids.add(l.id);
     expect(inRange(l.x,-16384,16384)&&inRange(l.y,-16384,16384)&&inRange(l.w,1,16384)&&inRange(l.h,1,16384));
     for(const [key,value] of Object.entries(l)){
+      if(key==="runs")continue;
       if(key==="points"){
         expect(Array.isArray(value)&&value.length<=2000&&value.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>inRange(n,-2,2))));
       }else expect(typeof value==="boolean"||inRange(value,-16384,16384)||typeof value==="string"&&value.length<=(key==="text"?2000:200));
@@ -48,7 +51,7 @@ function checkDocument(doc){
       expect(typeof l.asset==="string"&&digest.test(l.asset));
       needed.add(l.asset);
     }
-    if(l.font&&digest.test(l.font))needed.add(l.font);
+    for(const font of fontRefs(l))if(digest.test(font))needed.add(font);
   }
   return needed;
 }
@@ -117,7 +120,7 @@ export async function unpack(blob){
   expect(offset===blob.size);
   for(const l of doc.layers){
     if(l.asset)expect(assets.get(l.asset)?.type.startsWith(l.kind+"/"));
-    if(l.font&&digest.test(l.font))expect(assets.get(l.font)?.type.startsWith("font/"));
+    for(const font of fontRefs(l))if(digest.test(font))expect(assets.get(font)?.type.startsWith("font/"));
   }
   return {doc,kind,assets};
 }

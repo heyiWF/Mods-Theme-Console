@@ -1,5 +1,6 @@
+import {fonts,paintText,roleOf} from "./typography.js";
 import {paintElement} from "./elements.js";
-import {format, values, presets} from "./fields.js";
+import {values} from "./fields.js";
 
 import {glass} from "./glass.js";
 import {drawComponent} from "./material.js";
@@ -13,7 +14,7 @@ export const names = {
 };
 export const id = () => "L"+Math.random().toString(36).slice(2,12);
 export const dims = s => [s.width*160/s.dpi,s.height*160/s.dpi];
-export const fonts=["sans-serif","serif","monospace","Arial","Verdana","Georgia","Courier New","Microsoft YaHei","KaiTi","SimSun"];
+export {fonts};
 
 export function template(kind) {
   const clock=kind==="clock", pro=kind==="pro", accent=clock?"#d5ff92":pro?"#ba4828":"#4d4aab";
@@ -156,6 +157,7 @@ export function frame(doc,screen){
 export function draw(c,doc,screen,now,media,interactive=false) {
   c.save();
   try {
+    delete c.canvas.dataset.textMoving;
     c.resetTransform();
     c.fillStyle=doc.background;c.fillRect(0,0,screen.width,screen.height);
     c.scale(screen.dpi/160,screen.dpi/160);
@@ -179,9 +181,9 @@ function paintLayers(c,doc,screen,now,media,interactive) {
     if(layer.hidden)continue;
     const l=adapt(layer,doc,screen),{w,h,kind:k}=l;
     if(l.bind&&l.bind!=="manual")l.value=boundValue(l.bind,now);
-    const value=k==="field"?format(l.format??presets[l.field]??"{"+l.field+"}",fields):l.text;
+    const value=l.text;
     if(stamp&&index<=lastLens){
-      if(k==="video"||k==="analog")stamp="";
+      if(k==="video"||k==="analog"||k==="field"||k==="text"&&l.overflow==="marquee")stamp="";
       else {
         const tick=k==="week"||k==="month"?(l.rotateFields?Math.floor(+now/1000):now.toDateString()):k==="progress"?Math.floor(+now/1000):null;
         stamp+=JSON.stringify([l,value,tick,media.get(l.asset)?.naturalWidth,media.get(l.font)?.status]);
@@ -208,18 +210,7 @@ function paintLayers(c,doc,screen,now,media,interactive) {
       const family=face+", sans-serif";
       if(["analog","month","week","progress","motif"].includes(k)){paintElement(c,l,now,doc.locale,family);continue}
       if(["text","field"].includes(k)){
-        const size=(l.size||18)*l.sy;
-        c.font=(l.italic?"italic ":"")+(l.weight||400)+" "+size+"px "+family;
-        c.textAlign=l.align||"center";c.textBaseline="middle";c.letterSpacing=(l.spacing||0)*l.sx+"px";
-        const val=String(value??""),leading=size*(l.lineHeight||1.25);
-        const x=l.align==="left"?0:l.align==="right"?w:w/2;
-        const lines=l.wrap?wrapLines(c,val,w,Math.max(1,Math.floor((h-size)/Math.max(leading,.01))+1)):val.split("\n");
-        c.beginPath();c.rect(0,0,w,h);c.clip();
-        lines.forEach((line,i)=>{
-          const y=h/2+(i-(lines.length-1)/2)*leading;
-          if(l.strokeWidth)c.strokeText(line,x,y,w);
-          c.fillText(line,x,y,w);
-        });
+        paintText(c,layer,l,fields,now,doc.typography?.[roleOf(l)]);
         continue;
       }
       l.radius=(l.radius||0)*scale;

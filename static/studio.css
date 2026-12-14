@@ -97,3 +97,11 @@ body.preview{grid-template-columns:1fr}body.preview aside,body.preview #overlay,
 #content .face-list{display:block;width:100%;height:220px;margin:12px 0}
 .font-entry{display:grid;grid-template-columns:1fr auto;gap:4px;padding:12px 0;border-bottom:1px solid #e4e5ef}
 .font-entry small{grid-column:1}.font-entry button{grid-row:1/3;grid-column:2}
+
+.run-editor{background:#f3f1ff;border:1px solid #ded9fe;border-radius:10px;padding:10px}
+.run-editor[hidden]{display:none}
+.run-editor strong,.run-tags button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;min-width:0}
+.run-editor strong{font-size:12px;color:#5543ac}
+.run-tags{display:flex;gap:4px;flex-wrap:wrap;max-height:112px;overflow:auto}
+.run-tags:empty{display:none}
+.run-tags button{padding:4px 8px;font-size:12px}

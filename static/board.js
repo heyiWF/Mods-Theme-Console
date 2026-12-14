@@ -1,3 +1,4 @@
+import {roles,motions,overflows,roleOf,selectionRange,styleSelection,rebase,fontRefs} from "./typography.js";
 import {pack} from "./pack.js";
 import {starter,gallery} from "./templates.js";
 import {surfaces,advancedDefaults,finishes} from "./glass.js";
@@ -97,7 +98,7 @@ function download(blob,ext) {
   a.href=URL.createObjectURL(blob);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
 function exportDesign(){
-  const refs=new Set(doc.layers.flatMap(l=>[l.asset,l.font]));
+  const refs=new Set(doc.layers.flatMap(l=>[l.asset,...fontRefs(l)]));
   const resources=Object.fromEntries(Object.entries(cfg.files).filter(([key])=>refs.has(key)));
   download(new Blob([JSON.stringify({...doc,resources},null,2)],{type:"application/json"}),"json");
 }
@@ -181,8 +182,16 @@ on("submit",()=>{
       if(summary.value!==(doc.description||"")){doc.description=summary.value;changed(false)}
       if(!await save())throw Error($("state").textContent);
       if(doc.layers.some(l=>l.kind==="video"&&!l.hidden&&media.get(l.asset)?.readyState<2))throw Error("请等待视频解码完成或替换无法播放的素材");
-      if(failures.size&&doc.layers.some(l=>failures.has(l.asset)||failures.has(l.font)))throw Error("部分素材无法解码，请替换后提交");
-      await request("submit",{rev:cfg.rev});location.assign("/studio?tab=pending");
+      if(failures.size&&doc.layers.some(l=>failures.has(l.asset)||fontRefs(l).some(f=>failures.has(f))))throw Error("部分素材无法解码，请替换后提交");
+      const {missing}=await request("font-check",{rev:cfg.rev});
+      if(missing.length){
+        const names=missing.map(f=>"• "+f.name+" ("+f.digest.slice(0,8)+")").join("\n");
+        if(!confirm("以下推荐字体尚未在本产品的云端字体商店上架：\n"+names+
+           "\n\n继续投稿会将字体文件随主题分发。请确认已获再分发许可。取消可返回编辑并更换字体。")){
+          message.textContent="已取消投稿，草稿已保存。";send.disabled=false;return;
+        }
+      }
+      await request("submit",{rev:cfg.rev,confirmedFonts:missing.map(f=>f.digest).join(",")});location.assign("/studio?tab=pending");
     }catch(e){message.textContent=e.message;send.disabled=false}
   },"primary");
 });
@@ -398,7 +407,10 @@ function add(data,point) {
     if(file.mime.startsWith("font/")){
       const targets=unlocked().filter(l=>["text","field","month","week","analog","progress"].includes(l.kind));
       if(targets.length){
-        for(const item of targets)item.font=asset;changed();return;
+        if(targets.length===1&&activeRun?.layer===targets[0]){
+          if(!styleSelection(targets[0],activeRun.start,activeRun.end,{font:asset}))return toast("最多 256 段样式");
+        }else for(const item of targets)item.font=asset;
+        changed();return;
       }
       Object.assign(l,{kind:"text",font:asset,text:"时间的形状",size:28,w:w*.8,h:64});
     }else Object.assign(l,{asset,w:w*.65,h:w*.45});
@@ -606,8 +618,68 @@ on("preview",()=>{
   fit();refreshUI();
 });
 for(const key of ["props","page","simulation"])on(key,()=>{side=key;inspect()});
+// Selection tools are separate from layer defaults. Keyboard focus can move
+// into a control without losing the textarea's last non-empty selection.
+let activeRun=null;
+function runEditor(box,l,input,choices,editable){
+  const hint=el("small",box,"选中文字可单独设置字体、字号、字重、颜色与斜体。格式标记会整体选中。","full");
+  const group=el("div",box,null,"run-editor pair full");
+  const state=el("strong",group,"","full");
+  const controls={};
+  for(const [key,name,type] of [["font","选区字体",choices],["size","选区字号 dp","number"],
+      ["weight","选区字重",[100,200,300,400,500,600,700,800,900]],["fill","选区颜色","color"],["italic","选区斜体","checkbox"]]){
+    const label=el("label",group,name,key==="font"?"full":"");
+    const field=el(typeof type==="string"?"input":"select",label);
+    field.dataset.run=key;controls[key]=field;
+    if(typeof type==="string")field.type=type;
+    else for(const [value,name] of Array.isArray(type)?type.map(v=>[v,v]):Object.entries(type))field.add(new Option(name,value));
+    if(key==="size"){field.min=1;field.max=1200;field.step=.5}
+    field.onchange=()=>{
+      const v=key==="italic"?field.checked:key==="weight"||key==="size"?clamp(Number(field.value),1,1200):field.value;
+      apply({[key]:v});
+    };
+  }
+  function apply(change){
+    if(!activeRun||activeRun.layer!==l||!editable)return;
+    const {start,end}=activeRun;
+    if(!styleSelection(l,start,end,change))return toast("最多 256 段样式");
+    changed(false);display();
+  }
+  btn(group,"清除选区样式",()=>apply(null),"secondary full");
+  const saved=el("div",box,null,"run-tags full");
+  function display(){
+    saved.replaceChildren();
+    for(const r of l.runs||[]){
+      const b=btn(saved,input.value.slice(r.from,r.to),null,"secondary");
+      b.title="选中第 "+(r.from+1)+" 至 "+r.to+" 位";
+      b.onclick=()=>{input.focus();input.setSelectionRange(r.from,r.to);select()};
+    }
+    group.hidden=!activeRun;hint.hidden=!!activeRun;
+    if(!activeRun)return;
+    const {start,end}=activeRun;
+    const run=l.runs?.find(r=>r.from<=start&&r.to>start);
+    state.textContent="选区 · "+input.value.slice(start,end);
+    const props={font:"sans-serif",size:18,weight:400,fill:doc.accent,italic:false,...l,...run};
+    for(const [k,control] of Object.entries(controls)){
+      if(k==="italic")control.checked=props[k];else control.value=props[k];
+    }
+  }
+  function select(){
+    if(!editable||!input.isConnected)return;
+    const [start,end]=selectionRange(l,input.selectionStart,input.selectionEnd);
+    if(activeRun&&activeRun.layer===l&&activeRun.start===start&&activeRun.end===end)return;
+    activeRun=end>start?{layer:l,start,end}:null;
+    display();
+  }
+  input.onselect=input.onkeyup=input.onmouseup=select;
+  input.addEventListener("selectionchange",select);
+  input.addEventListener("input",()=>{activeRun=null;display()});
+  display();
+}
+
 let inspected;
 function inspect(){
+  activeRun=null;
   const view=side+":"+selection.join(",");
   const old=view===inspected?panel.parentNode.scrollTop:0;
   inspected=view;
@@ -659,10 +731,15 @@ function inspect(){
             l.w=rounded(w);l.h=rounded(h);
           }
         }
-        if(key==="wrap"&&!["field","text"].includes(l.kind))continue;
+        if(["role","motion","overflow","speed","pause","gap","wrap"].includes(key)&&!["field","text"].includes(l.kind))continue;
+        if(key==="text"||key==="format"){
+          if(l.kind!==layer.kind)continue;
+          rebase(l,v);
+        }
+        if(key==="overflow")l.wrap=v==="wrap";
         l[key]=v;
       }
-      changed(reshape);
+      changed(reshape||key==="overflow");
     }
     if(type==="text"||type==="textarea"||type==="color")input.oninput=update;else input.onchange=update;
     return input;
@@ -747,16 +824,29 @@ function inspect(){
     }
     if(["text","field","month","week","analog","progress"].includes(k)){
       section("文字与字段");
-      if(k==="text")prop("text","文本内容","textarea","",0,0,true);
+      let source;
+      if(k==="text")source=prop("text","文本内容","textarea","",0,0,true);
       if(k==="field"){
-        prop("format","自定义格式","textarea","",0,0,true);
+        source=prop("format","自定义格式","textarea","",0,0,true);
         const pick=el("select",box,null,"full");pick.add(new Option("插入动态字段…",""));pick.disabled=!canEdit;
         for(const n of Object.values(groups).flat())pick.add(new Option(n,n));
-        pick.onchange=()=>{if(pick.value){l.format=(l.format+(presets[pick.value]||"{"+pick.value+"}")).slice(0,200);changed()}};
+        pick.onchange=()=>{if(pick.value){l.format=((l.format||"")+(presets[pick.value]||"{"+pick.value+"}")).slice(0,200);changed()}};
         el("small",box,"示例 HH:mm:ss · M月d日 EEEE · {宜}。点 ? 查看语法。","full");
       }
       const choices=Object.fromEntries(fonts.map(f=>[f,f]));
       for(const f of Object.values(cfg.files))if(f.mime.startsWith("font/"))choices[f.digest]=f.label;
+      if(source&&items.length===1&&canEdit)runEditor(box,l,source,choices,canEdit);
+      if(source){
+        const role=prop("role","文字类别",{...roles,auto:"自动识别 · "+roles[roleOf({...l,role:"auto"})]},"auto",0,0,true);
+        source.addEventListener("input",()=>{role.options[0].text="自动识别 · "+roles[roleOf({...l,role:"auto"})]});
+        prop("motion","切换动画",motions,"inherit");
+        prop("overflow","内容溢出",overflows,l.wrap?"wrap":"auto");
+        if(l.overflow==="marquee"||k==="field"&&!l.wrap&&(!l.overflow||l.overflow==="auto")){
+          prop("speed","速度 dp/s","number",40,10,120);
+          prop("pause","停顿 ms","number",1000,0,5000);
+          prop("gap","间隔 dp","number",24,8,96);
+        }
+      }
       prop("font","本图层推荐字体",choices,"sans-serif",0,0,true);
       if(canEdit){
         btn(box,"商店字体",()=>$("shop-font").click(),"secondary");
@@ -766,7 +856,7 @@ function inspect(){
       prop("size","字号 dp","number",18,1,1200);prop("weight","字重",[100,200,300,400,500,600,700,800,900],400);
       prop("spacing","字距","number",0,-30,100);prop("lineHeight","行高","number",1.25,.2,5).step=.05;
       prop("align","对齐",{left:"左对齐",center:"居中",right:"右对齐"},"center");prop("italic","斜体","checkbox");
-      if(k==="text"||k==="field")prop("wrap","自动换行","checkbox",false);
+
       if(k==="month"||k==="week")prop("weekStart","每周起始",{"0":"周日","1":"周一","6":"周六"},1);
       }else prop("weight","字重",[100,200,300,400,500,600,700,800,900],600);
     }
@@ -1080,7 +1170,7 @@ if(!("filter" in ctx))toast("此浏览器不支持画布高斯模糊，建议改
 let last=0;
 function tick(now){
   const live=!$("time").value;
-  const active=doc.layers.some(l=>!l.hidden&&(l.kind==="video"||(live&&(l.kind==="analog"||l.format?.includes("SSS")))));
+  const active=live&&canvas.dataset.textMoving||doc.layers.some(l=>!l.hidden&&(l.kind==="video"||(live&&(l.kind==="analog"||l.format?.includes("SSS")))));
   if(!document.hidden&&!drag&&(active||live)&&now-last>(active?50:500)){render();last=now}
   requestAnimationFrame(tick);
 }

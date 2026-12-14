@@ -19,6 +19,7 @@ LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidt
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
     points sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight wrap
     effect backdrop tint vibrancy rim bend thickness light optics dispersion fresnel depth magnify
+    runs role overflow motion speed pause gap
     component variant ink onColor icon state value index bind""".split())
 
 # The renderer and the server share a data-only list of bounds, choices and defaults.
@@ -102,8 +103,55 @@ def color(s):
     return isinstance(s, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", s)
 
 
+FAMILIES = {"sans-serif", "serif", "monospace", "Arial", "Georgia", "Verdana",
+            "Courier New", "Microsoft YaHei", "SimSun", "KaiTi"}
+
+
+def valid_font(value):
+    return isinstance(value, str) and (value in FAMILIES or re.fullmatch("[a-f0-9]{64}", value))
+
+
+def layer_fonts(layer):
+    return [row["font"] for row in [layer, *layer.get("runs", [])] if row.get("font")]
+
+
+def validate_text(layer):
+    props = {"runs", "role", "overflow", "motion", "speed", "pause", "gap"}
+    if not props.intersection(layer):
+        return
+    require(layer["kind"] in ("text", "field"))
+    require(layer.get("role","auto") in ("auto","time","date","supporting"))
+    require(layer.get("motion","inherit") in ("inherit","none","fade","slide_up","slide_down",
+                                             "slide_right","scale","flip","scan"))
+    require(layer.get("overflow","auto") in ("auto","marquee","wrap","shrink","ellipsis"))
+    for key, lo, hi in (("speed",10,120),("pause",0,5000),("gap",8,96)):
+        if key in layer:
+            require(number(layer[key],lo,hi))
+    runs = layer.get("runs", [])
+    require(isinstance(runs,list) and len(runs)<=256, "每个文本框最多 256 段样式")
+    source = layer.get("text" if layer["kind"]=="text" else "format", "")
+    require(isinstance(source,str))
+    # Browser selection offsets count UTF-16 code units. Reject split surrogate pairs.
+    boundary, offset = {0}, 0
+    for char in source:
+        offset += 2 if ord(char)>65535 else 1
+        boundary.add(offset)
+    end = 0
+    for run in runs:
+        require(isinstance(run,dict) and set(run)<={"from","to","size","font","weight","italic","fill"})
+        a,b = run["from"],run["to"]
+        require(type(a) is int and type(b) is int and end<=a<b and a in boundary and b in boundary,
+                "文字样式范围无效或重叠")
+        require("font" not in run or valid_font(run["font"]))
+        require("fill" not in run or color(run["fill"]))
+        require("italic" not in run or type(run["italic"]) is bool)
+        require("size" not in run or number(run["size"],1,1200))
+        require("weight" not in run or type(run["weight"]) is int and 100<=run["weight"]<=900)
+        end = b
+
+
 def references(doc):
-    return {v for layer in doc["layers"] for v in (layer.get("asset"), layer.get("font"))
+    return {v for layer in doc["layers"] for v in (layer.get("asset"), *layer_fonts(layer))
             if v and re.fullmatch("[a-f0-9]{64}", v)}
 
 
@@ -127,6 +175,7 @@ def validate(doc):
         seen.add(layer["id"])
         validate_style(layer)
         validate_element(layer)
+        validate_text(layer)
         for key in ("x", "y", "w", "h", "rotation", "size", "spacing", "lines", "angle", "radius", "shadow",
                     "strokeWidth", "weight", "opacity", "sides", "blur", "sweep", "start", "lineHeight", "weekStart"):
             if key in layer:
@@ -148,8 +197,7 @@ def validate(doc):
         if "asset" in layer:
             require(re.fullmatch("[a-f0-9]{64}", layer["asset"]))
         if layer.get("font"):
-            require(layer["font"] in ("sans-serif", "serif", "monospace", "Arial", "Georgia", "Verdana",
-                    "Courier New", "Microsoft YaHei", "SimSun", "KaiTi") or re.fullmatch("[a-f0-9]{64}", layer["font"]))
+            require(valid_font(layer["font"]))
         for prop, options in {"align":("left","center","right"), "fit":("cover","contain","stretch"),
             "anchorX":("start","end","center","stretch"),"anchorY":("start","end","center","stretch")}.items():
             require(prop not in layer or layer[prop] in options)
@@ -191,7 +239,7 @@ def native_manifest(project, doc, version, media):
                 m.update(imageAsset=True)
                 files["image"] = media[first["asset"]]["content"]
                 m["defaults"]["fill"] = {"contain":"fit","stretch":"stretch"}.get(first.get("fit"),"crop")
-        fonts = list(dict.fromkeys(l["font"] for l in doc["layers"] if l.get("font") in media))
+        fonts = list(dict.fromkeys(f for l in doc["layers"] for f in layer_fonts(l) if f in media))
         if fonts:
             m["fonts"] = []
             for digest in fonts:
@@ -333,8 +381,9 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
                 if layer["kind"] in ("image", "video") or "asset" in layer:
                     require(layer["kind"] in ("image","video") and
                             meta[layer["asset"]]["mime"].startswith(layer["kind"]+"/"), "素材类型错误")
-                if layer.get("font") in meta:
-                    require(meta[layer["font"]]["mime"].startswith("font/"), "字体类型错误")
+                for f in layer_fonts(layer):
+                    if f in meta:
+                        require(meta[f]["mime"].startswith("font/"), "字体类型错误")
             db.execute("""UPDATE projects SET title=?,body=?,rev=rev+1,updated=CURRENT_TIMESTAMP
                        WHERE id=?""", (title(),doc,key))
             return {"rev":p["rev"]+1}
@@ -459,6 +508,18 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             access(db, key)
             return media_response(db, key, digest)
 
+    def unlisted(db, doc, meta):
+        used = {f for layer in doc["layers"] for f in layer_fonts(layer) if f in meta}
+        return [{"digest":f, "name":meta[f]["label"]} for f in sorted(used)
+                if not db.execute("SELECT 1 FROM font_shelf WHERE sha256=? AND listed=1",(f,)).fetchone()]
+
+    @studio.post("/<product>/<key>/font-check")
+    def font_check(product, key):
+        with connect(paths[product]) as db:
+            p = access(db,key,owner=True,write=True)
+            revision(p)
+            return {"missing": unlisted(db,json.loads(p["body"]),library_files(db,key))}
+
     @studio.post("/<product>/<key>/submit")
     def submit(product, key):
         service = services[product]
@@ -469,6 +530,10 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             require(doc.get("layers"), "请先保存包含图层的设计")
             validate(doc)
             meta = library_files(db,key)
+            missing = unlisted(db,doc,meta)
+            if missing:
+                require(request.form.get("confirmedFonts") == ",".join(f["digest"] for f in missing),
+                        "存在未在商店上架的推荐字体，请重新检查并确认分发许可")
             doc["resources"] = {d:{"mime":meta[d]["mime"], "size":meta[d]["size"],
                 **({"title":meta[d]["label"]} if meta[d]["mime"].startswith("font/") else {})} for d in references(doc)}
             blobs = {d:db.execute("SELECT * FROM media WHERE project=? AND digest=?", (key,d)).fetchone()
