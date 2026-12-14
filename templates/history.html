@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<a href="/">← 主题管理</a><header><div><h1>版本记录</h1><p>{{names[product]}} · {{key}}</p></div></header>
+{% extends "base.html" %}{% block body %}<a href="/">{{tr("← 主题管理")}}</a><header><div><h1>{{tr("版本记录")}}</h1><p>{{names[product]}} · {{key}}</p></div></header>
 {% for m,date,assets in versions %}<section class="panel block history"><header><div class="cell">{{art(m)}}<div><b>v{{m.version}}　{{m.title}}</b><small>{{date}} UTC</small></div></div>
-{% if m.version in boards %}{% if can_review %}<a class="button" href="/studio/{{product}}/review/{{boards[m.version]}}">查看画板快照</a>{% endif %}{% elif can_edit %}<a class="button" href="{{url_for('editor',product=product,source=m.id,version=m.version)}}">{{'创建新版本' if loop.first else '以此版本创建回退草稿'}}</a>{% endif %}</header>
-<details><summary>主题配置与资源摘要</summary><pre>{{m|tojson(indent=2)}}</pre><pre>{{assets|tojson(indent=2)}}</pre></details></section>{% endfor %}{% endblock %}
+{% if m.version in boards %}{% if can_review %}<a class="button" href="/studio/{{product}}/review/{{boards[m.version]}}">{{tr("查看画板快照")}}</a>{% endif %}{% elif can_edit %}<a class="button" href="{{url_for('editor',product=product,source=m.id,version=m.version)}}">{{tr("创建新版本") if loop.first else tr("以此版本创建回退草稿")}}</a>{% endif %}</header>
+<details><summary>{{tr("主题配置与资源摘要")}}</summary><pre>{{m|tojson(indent=2)}}</pre><pre>{{assets|tojson(indent=2)}}</pre></details></section>{% endfor %}{% endblock %}

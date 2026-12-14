@@ -6,7 +6,7 @@ import {fileURLToPath} from "node:url";
 const source=fileURLToPath(new URL(".",import.meta.url));
 const assets=["player.html","player.js","pack.js","templates.js","render.js",
   "typography.js","element-spec.js","elements.js","material.js","glass.js","optics.js","fields.js","tyme.mjs","TYME-LICENSE.txt",
-  "GLASS-NOTICES.txt","GLASS-APACHE.txt"];
+  "GLASS-NOTICES.txt","GLASS-APACHE.txt","material-shapes.js","contour.js","MATERIAL-SHAPES-NOTICES.txt"];
 const [mode,...roots]=process.argv.slice(2);
 if(!["--check","--write"].includes(mode)||!roots.length)
   throw Error("Usage: node sync-player.mjs (--check|--write) path-to-android-checkout [...]");

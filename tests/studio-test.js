@@ -73,6 +73,40 @@
   if(Math.max(...deviations)>12||deviations.reduce((a,b)=>a+b,0)>3*values.length)
     throw Error("Aurora reference mismatch, max error "+Math.max(...deviations));
   const {refractV2}=await import(new URL("./optics.js",document.baseURI).href);
+  const {materialShapes,motif,examples}=await import(new URL("./elements.js",document.baseURI).href);
+  const {contour}=await import(new URL("./contour.js",document.baseURI).href);
+  if(Object.keys(materialShapes).length!==35)throw Error("Material shape count");
+  const panel={...doc,width:128,height:128,dpi:160,background:"#000000",layers:[]};
+  const swatch=document.createElement("canvas");
+  swatch.width=swatch.height=128;
+  const brush=swatch.getContext("2d",{willReadFrequently:true});
+  const paintPanel=()=>draw(brush,panel,panel,new Date(),new Map());
+  for(const key of Object.keys(materialShapes)){
+    panel.layers=[{...examples[key],id:"ink",x:0,y:0,w:128,h:128,fill:"#ffffff"}];
+    paintPanel();
+    const pixels=brush.getImageData(0,0,128,128).data;
+    let covered=0;
+    for(let i=0;i<pixels.length;i+=4)if(pixels[i]>128)covered++;
+    if(covered<1800||covered>=128*128)throw Error("Material shape "+key+" "+covered);
+  }
+  panel.layers=[{kind:"rect",id:"paper",x:0,y:0,w:128,h:128,fill:"#000000",gradient:"#000000",
+    stops:[{at:50,color:"#ff0000"}]}];
+  paintPanel();
+  if(brush.getImageData(64,64,1,1).data[0]<245)throw Error("Gradient middle stop");
+  panel.layers.push({...examples.Clover4Leaf,id:"pane",x:0,y:0,w:128,h:128,effect:"acrylic",
+    noise:2,acrylicColor:"#ffffff",autoLuminosity:false,luminosity:90,backdrop:5});
+  await unpack(await pack(panel,"clock",{},null));
+  paintPanel();
+  const acrylic=brush.getImageData(0,0,128,128).data;
+  paintPanel();
+  const nextFrame=brush.getImageData(0,0,128,128).data;
+  // Ignore antialiasing at the outline when switching between GPU and software canvases.
+  if(acrylic[1]>2||acrylic[4*(64*128+64)+1]<130||
+      nextFrame.reduce((n,v,i)=>n+Math.abs(v-acrylic[i]),0)>nextFrame.length*.1)throw Error("Acrylic clip or noise");
+  for(const invalid of [{stops:[{at:0,color:"#000000"}]},{stops:[{at:10,color:"x"}]},{effect:"acrylic",noise:21}]){
+    const bad=structuredClone(panel);Object.assign(bad.layers[0],invalid);
+    if(await pack(bad,"clock",{},null).then(()=>true,()=>false))throw Error("invalid surface");
+  }
   const w=187,h=126;
   const context=()=>{const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;return canvas.getContext("2d",{willReadFrequently:true})};
   const src=context();src.fillStyle="#292929";src.fillRect(0,0,w,h);
@@ -85,11 +119,15 @@
   };
   function lens(params={},cpu=false){
     const ctx=context();ctx.drawImage(src.canvas,0,0);
-    const engine=refractV2(ctx,{w,h,kind:"rect",radius:28,thickness:28,bend:21,depth:50,light:-63,dispersion:86,magnify:106,...params},w,h,1,cpu);
+    const layer={w,h,kind:"rect",radius:28,thickness:28,bend:21,depth:50,light:-63,dispersion:86,magnify:106,...params};
+    const path=new Path2D();
+    if(layer.motif)motif(path,layer.motif,w,h);
+    const engine=refractV2(ctx,layer,w,h,1,cpu,contour(path,layer,w,h));
     return {ctx,engine};
   }
   const metrics=[],result=lens();
-  for(const options of [{},{kind:"ellipse"},{magnify:100,radius:0,light:29},{radius:63,magnify:135,depth:100}]){
+  for(const options of [{},{kind:"ellipse"},{magnify:100,radius:0,light:29},{radius:63,magnify:135,depth:100},
+      {kind:"motif",motif:"Flower"},{kind:"motif",motif:"PixelTriangle"}]){
     const [mean,issues]=compare(lens(options).ctx,lens(options,true).ctx);
     if(mean>1.1||issues>w*h*.05)throw Error("Shader difference "+mean+" "+issues);
     metrics.push([mean,issues]);

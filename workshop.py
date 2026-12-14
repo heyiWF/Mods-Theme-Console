@@ -13,12 +13,14 @@ from PIL import Image
 KINDS = {"clock": "时钟", "calendar": "日历", "pro": "日历 Pro"}
 STATUS = {"draft": "草稿", "shared": "已共享", "pending": "已提交", "adopted": "已采纳", "rejected": "已驳回"}
 SHAPES = set("rect ellipse line polygon star triangle heart diamond arrow arc ring cross tag bubble wave path".split())
+SURFACE_SHAPES = (SHAPES - {"line", "arc", "ring", "path"}) | {"motif"}
 ELEMENTS = SHAPES | set("text field analog month week image video progress motif material".split())
 MEDIA_LIMIT = 80 * 1024 * 1024
 LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
-    points sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight wrap
+    points stops sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight wrap
     effect backdrop tint vibrancy rim bend thickness light optics dispersion fresnel depth magnify
+    acrylicColor autoLuminosity noise luminosity
     runs role overflow motion speed pause gap
     component variant ink onColor icon state value index bind""".split())
 
@@ -63,6 +65,19 @@ OPTICS = {"dispersion": (0, 100), "fresnel": (0, 100), "depth": (0, 100), "magni
 
 
 def validate_style(layer):
+    if "stops" in layer:
+        stops = layer["stops"]
+        require("gradient" in layer and isinstance(stops, list) and len(stops) <= 14, "最多 16 个渐变色标")
+        last = 0
+        for stop in stops:
+            require(isinstance(stop, dict) and set(stop) == {"at", "color"} and color(stop["color"])
+                    and type(stop["at"]) is int and last < stop["at"] < 100, "渐变色标无效")
+            last = stop["at"]
+    if {"acrylicColor", "autoLuminosity", "noise", "luminosity"} & layer.keys():
+        require(layer.get("effect") == "acrylic" and color(layer.get("acrylicColor", "#f3f3f3"))
+                and type(layer.get("autoLuminosity", True)) is bool
+                and number(layer.get("noise", 2), 0, 20) and number(layer.get("luminosity", 72), 0, 100),
+                "亚克力参数无效")
     if "optics" in layer or OPTICS.keys() & layer.keys():
         require(layer.get("effect") == "liquid" and type(layer.get("optics")) is int
                 and layer["optics"] == 2, "不支持的折射模型")
@@ -70,8 +85,8 @@ def validate_style(layer):
             if prop in layer:
                 require(number(layer[prop], *bounds), "折射参数超出范围")
     if "effect" in layer or any(key in layer for key in EFFECTS):
-        require(layer["kind"] in ("rect","ellipse"), "仅矩形与椭圆可使用背景材质")
-        require(layer.get("effect") in ("none","blur","frost","liquid"),"不支持的材质")
+        require(layer["kind"] in SURFACE_SHAPES, "仅封闭填充形状可使用背景材质")
+        require(layer.get("effect") in ("none","blur","frost","liquid","acrylic"),"不支持的材质")
         for prop, (lo,hi) in EFFECTS.items():
             if prop in layer:
                 require(number(layer[prop],lo,hi), "材质参数超出范围")

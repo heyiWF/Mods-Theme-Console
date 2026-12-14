@@ -39,6 +39,32 @@ TRANSITIONS = {
     "discard": ({"draft", "rejected"}, "discarded", "editor"),
 }
 ROOT = Path(__file__).resolve().parent
+# The editor and server render the same catalog. Never translate project data.
+MESSAGES = json.loads((ROOT / "static/messages.js").read_text(encoding="utf8").removeprefix("export default "))
+LANGUAGES = {"zh-CN": -1, "zh-TW": 0, "en-US": 1}
+
+
+def language():
+    code = request.cookies.get("mods_lang")
+    return code if code in LANGUAGES else "zh-CN"
+
+
+def translate(text):
+    index = LANGUAGES[language()]
+    if index == -1 or not isinstance(text, str):
+        return text
+    key = text.strip()
+    if key in MESSAGES:
+        return text.replace(key, MESSAGES[key][index])
+    for pattern in ("素材 {key} 无法解析，请检查格式或尺寸", "请上传 {key} 对应的文件"):
+        start, end = pattern.split("{key}")
+        if text.startswith(start) and text.endswith(end):
+            return translate(pattern).replace("{key}", text[len(start):-len(end)])
+    if text.endswith("成功") and text[:-2] in ACTIONS.values():
+        return translate(text[:-2]) + (" ✓" if index else "成功")
+    if text.endswith(" 参数无效"):
+        return translate(text[:-5]) + " · " + translate("参数无效")
+    return text
 
 
 def read_json(raw):
@@ -247,6 +273,13 @@ def create_app(state, paths, secure=False):
 
     @app.after_request
     def protect(response):
+        if response.status_code >= 400 and response.is_json:
+            data = response.get_json(silent=True)
+            if isinstance(data, dict) and "error" in data:
+                data["error"] = translate(data["error"])
+                response.set_data(app.json.dumps(data))
+        if request.endpoint != "static":
+            response.headers["Content-Language"] = language()
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; "
@@ -259,8 +292,28 @@ def create_app(state, paths, secure=False):
 
     @app.context_processor
     def globals_for_pages():
-        return dict(names=NAMES, states=STATES, actions=ACTIONS,
-                    can_edit=g.role in ("admin", "operator", "editor"), can_review=g.role in ("admin", "operator", "reviewer"), roles=ROLES)
+        def labels(items):
+            return {key: translate(value) for key, value in items.items()}
+        role = g.get("role")
+        return dict(names=NAMES, states=labels(STATES), actions=labels(ACTIONS),
+                    can_edit=role in ("admin", "operator", "editor"),
+                    can_review=role in ("admin", "operator", "reviewer"),
+                    roles=labels(ROLES), tr=translate, ui_lang=language())
+
+    @app.errorhandler(400)
+    @app.errorhandler(403)
+    @app.errorhandler(404)
+    @app.errorhandler(405)
+    @app.errorhandler(409)
+    @app.errorhandler(413)
+    @app.errorhandler(429)
+    @app.errorhandler(500)
+    def problem(error):
+        message = {403: "没有访问权限", 404: "找不到页面", 409: "已被其他人修改",
+                   413: "文件过大"}.get(error.code, "请求未完成")
+        response = error.get_response()
+        response.set_data(render_template("problem.html", code=error.code, message=message))
+        return response
 
     @app.get("/health")
     def health():

@@ -75,6 +75,39 @@ class WorkshopTest(unittest.TestCase):
         self.assertEqual(self.client.get(copy).status_code,200)
         self.assertEqual(self.post(copy+"/delete",rev="1").status_code,302)
 
+    def test_ui_language_does_not_rewrite_the_design(self):
+        self.client.set_cookie("mods_lang", "en-US")
+        page = self.client.get("/studio")
+        self.assertEqual(page.headers["Content-Language"], "en-US")
+        self.assertIn(b"My themes", page.data)
+        self.assertIn("时间".encode(), page.data)
+        self.assertIn(b"Shape", self.client.get(self.path).data)
+        self.assertIn(b"Access denied", self.client.get("/users").data)
+        self.assertEqual(self.save(1).status_code, 200)
+        self.client.set_cookie("mods_lang", "zh-TW")
+        self.assertIn("我的主題庫".encode(), self.client.get("/studio").data)
+        self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"], self.doc)
+        self.client.set_cookie("mods_lang", "invalid")
+        self.assertIn("我的主题库".encode(), self.client.get("/studio").data)
+
+    def test_material_surfaces_and_ordered_stops(self):
+        layer = dict(id="flower", kind="motif", motif="Flower", x=10, y=20, w=300, h=220,
+                     effect="acrylic", acrylicColor="#ebebfa", autoLuminosity=False,
+                     luminosity=33, noise=2, gradient="#cc3344", fill="#eeff00",
+                     stops=[dict(at=i*5, color="#9977ff") for i in range(1, 15)])
+        stops = layer["stops"]
+        self.client.set_cookie("mods_lang", "en-US")
+        for patch in [dict(motif="not-a-shape"), dict(noise=21), dict(luminosity=-1),
+                      dict(effect="frost"), dict(kind="line"), dict(autoLuminosity=1),
+                      dict(stops=stops[::-1]), dict(stops=stops+[dict(at=80,color="#778899")]),
+                      dict(stops=[stops[0],stops[0]]), dict(stops=[dict(at=True,color="#cc3333")])]:
+            with self.subTest(patch=patch):
+                result = self.save(1, layers=[dict(layer, **patch)])
+                self.assertEqual(result.status_code, 400)
+                self.assertNotRegex(result.json["error"], "[一-鿿]")
+        self.assertEqual(self.save(1, layers=[layer]).status_code, 200)
+        self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"]["layers"], [layer])
+
     def test_presets_and_layer_properties(self):
         for kind, preset in [("pro", "aurora"), ("calendar", "other"), ("clock", "iris")]:
             self.assertEqual(self.post("/studio/new", kind=kind, title="测试", preset=preset).status_code, 400)
@@ -85,7 +118,7 @@ class WorkshopTest(unittest.TestCase):
         widget = dict(id="material", kind="material", component="spinner", bind="month",
                       x=80, y=64, w=64, h=64, state=True, icon="time", ink="#173452", value=38)
         for patch in [dict(bend=49), dict(backdrop=True), dict(thickness=0), dict(light=-181),
-                      dict(effect="unknown"), dict(kind="star"), dict(wrap="true"), dict(blur=65)]:
+                      dict(effect="unknown"), dict(kind="line"), dict(wrap="true"), dict(blur=65)]:
             with self.subTest(patch=patch):
                 self.assertEqual(self.save(1, layers=[dict(layer, **patch)]).status_code, 400)
         for patch in [dict(component="link"), dict(bind="other"), dict(component="card"),

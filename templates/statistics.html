@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% block body %}
-<header><h1>运营统计</h1><a href="/audit">查看操作记录 →</a></header>
+<header><h1>{{tr("运营统计")}}</h1><a href="/audit">{{tr("查看操作记录 →")}}</a></header>
 <div class="two">{% for product,counts,activity,days in totals %}<section class="panel block">
 <h2><i class="{{product}}"></i>{{names[product]}}</h2><div class="numbers">
 {% for code,label in states.items() %}<div>{{label}}<strong>{{counts[code]}}</strong></div>{% endfor %}</div>
-<h3>累计处理</h3><p>{% for key in ['submit','approve','reject','publish','withdraw','relist'] %}{{actions[key]}} {{activity.get(key,0)}}　{% endfor %}</p>
-<h3>最近 30 天的操作次数 · UTC</h3>
-{% for d in days %}<div class="bar">{{d.day}}<meter min="0" max="{{(days|map(attribute='total')|max)}}" value="{{d.total}}"></meter>{{d.total}}</div>{% else %}<p>暂无记录</p>{% endfor %}
+<h3>{{tr("累计处理")}}</h3><p>{% for key in ['submit','approve','reject','publish','withdraw','relist'] %}{{actions[key]}} {{activity.get(key,0)}}　{% endfor %}</p>
+<h3>{{tr("最近 30 天的操作次数 · UTC")}}</h3>
+{% for d in days %}<div class="bar">{{d.day}}<meter min="0" max="{{(days|map(attribute='total')|max)}}" value="{{d.total}}"></meter>{{d.total}}</div>{% else %}<p>{{tr("暂无记录")}}</p>{% endfor %}
 </section>{% endfor %}</div>{% endblock %}

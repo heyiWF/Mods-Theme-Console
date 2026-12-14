@@ -5,8 +5,14 @@ import {unpack} from "./pack.js";
 const $=id=>document.getElementById(id);
 const canvas=$("screen"),ctx=canvas.getContext("2d"),choices=$("presets"),file=$("open");
 const kind=new URLSearchParams(location.search).get("kind");
-const lang=navigator.language.startsWith("zh")?0:1;
-const t=(zh,en)=>lang?en:zh;
+const embedded=location.hostname==="appassets.androidplatform.net";
+const locale=(!embedded&&document.cookie.match(/(?:^|; )mods_lang=(zh-CN|zh-TW|en-US)\b/)?.[1])||navigator.language;
+const lang=!locale.startsWith("zh")?1:/TW|HK|Hant|MO/i.test(locale)?2:0;
+const traditional={"打开文件":"開啟檔案","原画板":"原始畫板","设备比例":"裝置比例","实时":"即時","定格":"定格","本地设计":"本機設計","校验素材…":"驗證素材…","文件损坏，请重新下载主题":"檔案損壞，請重新下載主題"};
+const t=(zh,en)=>lang===1?en:lang===2?traditional[zh]||zh:zh;
+document.documentElement.lang=["zh-CN","en-US","zh-TW"][lang];
+choices.setAttribute("aria-label",t("模板","Template"));
+if(!embedded)import("./controls.js");
 $("pick").firstElementChild.textContent=t("打开文件","Open");
 let doc,media=new Map(),screen,device=false,hold=null,stamp=0,busy=false;
 let cleanup=()=>{},notice="";
@@ -54,8 +60,13 @@ function pick(){
   const [family,key]=choices.value.split(":");
   if(family){show(starter(family,key));imported.remove()}
 }
+const presetLabels={
+  clock:[["Aurora","Tomato dial","Dusk coast","Orbit"],["極光軌道","番茄刻度","薄暮海岸","星環"]],
+  calendar:[["Clear skies","Twilight week","Paper days","Blueberry"],["晴空日程","暮色週刊","紙上時光","藍莓月曆"]],
+  pro:[["Mountain days","Moon tides","Blossom","Sunrise"],["山間日籤","月相潮汐","花事","朝陽"]]
+};
 for(const family of (Object.hasOwn(catalog,kind)?[kind]:Object.keys(catalog))){
-  for(const [id,name] of catalog[family])choices.add(new Option(name,family+":"+id));
+  for(const [i,[id,name]] of catalog[family].entries())choices.add(new Option(lang?presetLabels[family][lang-1][i]:name,family+":"+id));
 }
 const imported=new Option(t("本地设计","Local"),"");imported.disabled=true;
 choices.onchange=pick;
@@ -116,7 +127,7 @@ file.onchange=async()=>{
     await openDesign(blob);busy=false;paint();
   }catch(err){
     const note=err?.message;
-    $("info").textContent=notice=lang?"Cannot open this preview":/^[\u4e00-\u9fff]/.test(note)?note:"文件或素材无法读取";
+    $("info").textContent=notice=lang===2?"無法開啟這份預覽":lang?"Cannot open this preview":/^[\u4e00-\u9fff]/.test(note)?note:"文件或素材无法读取";
   }finally{file.disabled=choices.disabled=busy=false}
 };
 

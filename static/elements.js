@@ -1,3 +1,4 @@
+import {outlines} from "./material-shapes.js";
 import spec from "./element-spec.js";
 import {SolarDay} from "./tyme.mjs";
 
@@ -21,6 +22,8 @@ export function validElement(l){
   return true;
 }
 
+export const isMaterialShape=key=>Object.hasOwn(outlines,key);
+export const materialShapes=Object.fromEntries(Object.entries(spec.motif.motif[1]).filter(([id])=>isMaterialShape(id)));
 const lilac="#ded5ff",ink="#282048",violet="#624bb5",peach="#ffdbca",red="#ad4228",teal="#00675e",mint="#bcefe0";
 const face={kind:"analog",w:228,h:228,fill:ink,accent:violet,plate:lilac,face:"round"};
 const month={kind:"month",w:312,h:290,fill:ink,accent:violet,weekStart:1,size:15,detailSize:9};
@@ -52,16 +55,23 @@ const presets=[
       ...(round?{w:152,h:152,caption:"label"}:i===6?{w:20,h:172}:i===1?{h:30,band:4}:{}),
       segments:i===3?7:i===2?31:12,fill:[lilac,peach,mint][i%3],accent:[violet,red,teal][i%3]}];
  }),
- ...Object.entries(spec.motif.motif[1]).map(([motif,name],i)=>[motif,name,{kind:"motif",w:112,h:112},
-   {motif,fill:[violet,teal,red,"#da8319"][i%4],petals:[8,12,20,4,6][i%5],roundness:i===2?35:18}])
+ ...Object.entries(materialShapes).map(([motif,name],i)=>[motif,name,{kind:"motif",w:112,h:112},
+   {motif,fill:[violet,teal,red,"#da8319"][i%4]}])
 ];
 export const examples=Object.fromEntries(presets.map(([key,name,base,extra])=>[key,{...base,...extra,name}]));
 const tau=2*Math.PI;
 function circle(c,x,y,r,fill){
   c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=fill;c.fill();
 }
-function motif(c,k,w,h,count=10,depth=14){
-  c.beginPath();
+export function motif(c,k,w,h,count=12,depth=18){
+  c.beginPath?.();
+  if(isMaterialShape(k)){
+    const p=outlines[k],x=w/1e6,y=h/1e6;
+    c.moveTo(p.at(-2)*x,p.at(-1)*y);
+    for(let i=0;i<p.length;i+=6)
+      c.bezierCurveTo(p[i]*x,p[i+1]*y,p[i+2]*x,p[i+3]*y,p[i+4]*x,p[i+5]*y);
+    c.closePath();return;
+  }
   if(k==="pill"||k==="square"){c.roundRect(0,0,w,h,Math.min(w,h)*(k==="pill"?.5:.27));return}
   if(k==="arch"){c.moveTo(0,h);c.lineTo(0,h*.5);c.ellipse(w/2,h*.5,w/2,h/2,Math.PI,0,Math.PI);c.lineTo(w,h);c.closePath();return}
   if(k==="round"){c.ellipse(w/2,h/2,w/2,h/2,0,0,tau);return}

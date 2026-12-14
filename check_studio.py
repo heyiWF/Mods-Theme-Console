@@ -119,6 +119,11 @@ def main():
         assert result[0] == "PASS" and result[1][0] == "WebGL 2", result
         sample.close()
         admin = login(browser, "admin", os.environ["OPS_BOOTSTRAP_PASSWORD"], errors)
+        for locale, title in [("en-US", "Themes"), ("zh-TW", "主題管理"), ("zh-CN", "主题管理")]:
+            admin.locator(".language .mods-trigger").click()
+            admin.locator(f'.mods-list [data-value="{locale}"]').click()
+            expect(admin.locator("html")).to_have_attribute("lang", locale)
+            expect(admin.locator("h1")).to_have_text(title)
         admin.goto(BASE + "/users")
         password = secrets.token_urlsafe(24)
         for name in ["designer1", "designer2", "ops"]:
@@ -126,7 +131,7 @@ def main():
             form.locator("[name=username]").fill(name)
             form.locator("[name=role]").select_option("operator" if name == "ops" else "developer")
             form.locator("[name=password]").fill(password)
-            form.locator("button").click()
+            form.locator("button.primary").click()
             admin.locator("summary").filter(has_text="@"+name).wait_for()
         owner, peer, ops = [login(browser, name, password, errors)
                             for name in ["designer1", "designer2", "ops"]]
@@ -147,12 +152,35 @@ def main():
             owner.locator("#state").filter(has_text="已保存").wait_for()
             key = owner.url.rsplit("/", 1)[1]
             if kind == "clock":
-                assert owner.evaluate(RENDER_CHECK) == [38, 36]
+                assert owner.evaluate(RENDER_CHECK) == [61, 36]
                 owner.locator("#templates").click()
                 owner.locator("[data-preset=mono]").click()
                 owner.locator("#undo").click()
-                owner.locator("[data-section=surfaces]").click()
-                owner.locator("[data-key=liquid]").click()
+                assert not owner.locator("[data-section=surfaces]").count()
+                owner.locator("[data-section=shapes]").click()
+                assert owner.locator(".blocks.shapes button").count() == 35
+                owner.locator("[data-key=Clover4Leaf]").click()
+                owner.locator("[data-effect=frost]").click()
+                owner.locator("[data-recipe=blur]").click()
+                owner.locator("[data-recipe=frost]").click()
+                owner.get_by_role("button", name="＋ 渐变", exact=True).click()
+                owner.locator(".gradients .row button").first.click()
+                stop = owner.locator(".stop-row").nth(1)
+                stop.locator(".mods-color").click()
+                owner.locator(".mods-hex").fill("#ff4081")
+                owner.locator(".mods-ok").click()
+                stop.locator("input[type=number]").fill("37")
+                stop.locator("input[type=number]").press("Tab")
+                owner.locator("[data-effect=acrylic]").click()
+                owner.locator("[data-prop=autoLuminosity]").uncheck()
+                owner.locator("[data-prop=luminosity]").fill("46")
+                owner.locator("#time + .mods-trigger").click()
+                owner.locator(".mods-clock input").first.fill("09")
+                owner.locator(".mods-ok").click()
+                assert "T09:" in owner.locator("#time").input_value()
+                owner.locator("#now").click()
+                owner.locator("[data-key=Flower]").click()
+                owner.locator("[data-effect=liquid]").click()
                 owner.locator("[data-action=toggle-optics]").click()
                 assert not owner.locator("[data-prop=dispersion]").count()
                 owner.locator("[data-action=toggle-optics]").click()
@@ -237,6 +265,7 @@ def main():
             ops.locator("form[action$='/approve'] button").click()
             ops.goto(review_url)
             ops.locator("form[action$='/publish'] button").click()
+            ops.locator(".mods-confirm .mods-ok").click()
             ops.wait_for_url(BASE + "/")
             owner.goto(BASE + "/studio?tab=adopted")
             owner.get_by_text(title,exact=True).wait_for()
@@ -251,7 +280,10 @@ def main():
             assert meta["design"] == hashlib.sha256(response.body()).hexdigest()
             if kind == "clock":
                 assert any(l.get("sides") == 7 for l in doc["layers"])
-                assert any(l.get("effect") == "liquid" and l.get("optics") == 2 and l["bend"] == 26
+                assert any(l.get("motif") == "Clover4Leaf" and l.get("effect") == "acrylic"
+                           and l["luminosity"] == 46 and l["stops"] == [{"at": 37, "color": "#ff4081"}]
+                           for l in doc["layers"])
+                assert any(l.get("motif") == "Flower" and l.get("effect") == "liquid" and l.get("optics") == 2 and l["bend"] == 26
                            and l["dispersion"] == 68 for l in doc["layers"])
                 assert any(l.get("period") == "hour" for l in doc["layers"])
                 assert any(l.get("hourHand") == "arrow" for l in doc["layers"])

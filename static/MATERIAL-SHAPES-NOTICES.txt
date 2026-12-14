@@ -1,0 +1,12 @@
+Material 3 shapes
+Copyright 2024 The Android Open Source Project
+Licensed under the Apache License, Version 2.0 (see GLASS-APACHE.txt).
+
+https://developer.android.com/reference/kotlin/androidx/compose/material3/MaterialShapes
+https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MaterialShapes.kt
+
+Changes: tools/ExportShapes.java in Mods-Theme-Console reads the normalized
+RoundedPolygon cubic outlines from AndroidX material3-android 1.5.0-beta01
+and graphics-shapes-android 1.0.1. The coordinates are rounded to millionths
+of the unit square and exported to material-shapes.js for Canvas rendering.
+The Android library binaries are not included.

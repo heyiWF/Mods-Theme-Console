@@ -53,7 +53,16 @@ body.preview{grid-template-columns:1fr}body.preview aside,body.preview #overlay,
 #modal:has(.preset-grid),#chooser{width:min(900px,94vw)}
 .open-presets{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px;padding:8px 12px;background:#eeebff;color:#5844bc;width:100%}
 .open-presets b{font-size:16px}
-.optics button{font-size:11px}
+.surface-picker{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.surface-picker button{display:flex;align-items:center;gap:6px;padding:7px 5px;font-size:11px;border:1px solid var(--line)}
+.surface-picker button[aria-pressed=true]{color:#4636ae;border-color:var(--brand);background:#f1efff}
+.surface-picker .swatch{width:33px;height:27px;flex:none}
+.surface-picker .swatch.none:before,.surface-picker .swatch.none:after{display:none}
+.surface-picker .swatch.none{box-shadow:inset 0 0 0 1px #0001}
+.surface-picker .swatch:after{inset:4px 7px}
+.recipes{grid-template-columns:repeat(2,1fr)}
+.surface-picker button{white-space:normal;line-height:1.25;text-align:left}
+.swatch.acrylic:after{background:repeating-conic-gradient(#ffffffbb 0 25%,#eceaff99 0 50%) 0 0/2px 2px;inset:3px 5px;backdrop-filter:blur(6px)}
 .swatch{display:block;position:relative;background:linear-gradient(50deg,#4446c8,#65ccfe 38%,#f7a1cb 63%,#a386ff);width:41px;height:32px;overflow:hidden;border-radius:6px}
 .swatch:before{content:"";position:absolute;width:23px;height:23px;left:-1px;bottom:-4px;background:#503ed4;border-radius:50%}
 .swatch:after{content:"";position:absolute;inset:5px 9px;background:#ffffff1e;backdrop-filter:blur(3px);border-radius:5px}
@@ -73,7 +82,7 @@ body.preview{grid-template-columns:1fr}body.preview aside,body.preview #overlay,
 #left h3{color:#54596c}
 #inspector section h3{font-size:13px}
 #inspector .pair{gap:10px}
-@media(max-width:1060px){.widgets canvas{width:46px}.optics button{font-size:10px}}
+@media(max-width:1060px){.widgets canvas{width:46px}.surface-picker button{padding:5px 2px;gap:4px}}
 
 #engine{font-size:11px;color:#645999}
 .finishes{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
@@ -90,6 +99,9 @@ body.preview{grid-template-columns:1fr}body.preview aside,body.preview #overlay,
 .showcase{border-bottom:1px solid #efeff5;padding:6px 0}
 .showcase summary{cursor:pointer;font-size:12px;font-weight:600;padding:7px 2px;color:#484169}
 .blocks.examples{grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 0 10px}
+.blocks.shapes{grid-template-columns:repeat(3,minmax(0,1fr))}
+.blocks.shapes button:hover,.blocks.shapes button:focus-visible{background:#efecff;border-color:#b4aafa}
+.blocks.shapes canvas{width:88%}
 .examples canvas{display:block;position:static;width:100%;height:auto}
 .examples button{background:#f8f8fc;color:#332c51}
 .font-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<form class="panel signin" method="post">{{logo()}}<h1>登录主题运营台</h1><p>统一管理 ClockMods 和 CalendarMods</p>{{csrf()}}
-<label>账号<input name="username" autocomplete="username" required autofocus></label>
-<label>密码<input name="password" type="password" autocomplete="current-password" required></label>
-<button class="primary">登录</button></form>{% endblock %}
+{% extends "base.html" %}{% block body %}<form class="panel signin" method="post">{{logo()}}<h1>{{tr("登录主题运营台")}}</h1><p>{{tr("统一管理 ClockMods 和 CalendarMods")}}</p>{{csrf()}}
+<label>{{tr("账号")}}<input name="username" autocomplete="username" required autofocus></label>
+<label>{{tr("密码")}}<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="primary">{{tr("登录")}}</button></form>{% endblock %}

@@ -1,0 +1,7 @@
+<label class="language">
+  <select data-language aria-label="{{tr('界面语言')}}">
+  {% for code, name in [('zh-CN','简体中文'),('zh-TW','繁體中文'),('en-US','English')] %}
+    <option value="{{code}}" lang="{{code}}" {{'selected' if ui_lang==code}}>{{name}}</option>
+  {% endfor %}
+  </select>
+</label>

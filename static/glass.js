@@ -1,4 +1,5 @@
 import {refractV2} from "./optics.js";
+import {contour} from "./contour.js";
 
 export const advancedDefaults={optics:2,dispersion:20,fresnel:40,depth:30,magnify:100};
 export const finishes=[
@@ -11,7 +12,8 @@ export const finishes=[
 // The inverse layer transform keeps the backdrop stationary while the lens rotates or flips.
 export const surfaces = {
   blur: {name:"背景模糊", backdrop:14, tint:0, vibrancy:100, rim:0},
-  frost: {name:"毛玻璃", backdrop:18, tint:23, vibrancy:135, rim:50},
+  frost: {name:"模糊玻璃", backdrop:18, tint:23, vibrancy:135, rim:50},
+  acrylic: {name:"亚克力", backdrop:30, tint:64, vibrancy:100, rim:0, noise:2, acrylicColor:"#f3f3f3", autoLuminosity:true, luminosity:72},
   liquid: {...advancedDefaults,name:"液态玻璃", backdrop:2, tint:8, vibrancy:125, rim:85, bend:17, thickness:21, light:-55}
 };
 
@@ -26,7 +28,7 @@ function surfaceCanvas(w,h) {
 // For the rim, use the gradient of a rounded-box distance field (or an ellipse).
 // The center is locally flat. A smooth slope near the contour displaces the sampled
 // background inwards, with a thin, directional edge reflection on top.
-function refract(ctx,l,w,h,scale) {
+function refract(ctx,l,w,h,scale,field) {
   const a=w/2,b=h/2,r=clamp((l.radius||0)*w/l.w,0,Math.min(a,b));
   const band=clamp((l.thickness??12)*scale,1,Math.min(a,b));
   const amount=Math.min((l.bend??14)*scale,Math.min(a,b)*.72);
@@ -40,7 +42,11 @@ function refract(ctx,l,w,h,scale) {
     for(let x=0;x<w;x++){
       const dx=x+.5-a;
       let nx=0,ny=0,distance;
-      if(l.kind==="ellipse"){
+      if(field){
+        const p=(y*w+x)*4;
+        nx=field[p]/127-1;ny=field[p+1]/127-1;
+        distance=(field[p+2]*256+field[p+3])/32;
+      }else if(l.kind==="ellipse"){
         const rho=Math.hypot(dx/a,dy/b);
         const norm=Math.hypot(dx/(a*a),dy/(b*b));
         if(!norm)continue;
@@ -73,7 +79,44 @@ function refract(ctx,l,w,h,scale) {
   ctx.putImageData(out,0,0);
 }
 
-function sample(c,l,paper,interactive){
+// WinUI's in-app acrylic recipe, also compared with Avalonia's acrylic material.
+// Canvas uses the actual blend names. Generate a fixed noise tile once, so
+// repainting an animated backdrop never introduces temporal shimmer.
+let noiseTile;
+function acrylic(ctx,l,w,h){
+  const tint=l.acrylicColor||"#f3f3f3",alpha=(l.tint??64)/100;
+  const rgb=tint.slice(1).match(/../g).map(v=>parseInt(v,16)/255);
+  const v=Math.max(...rgb),s=v?(v-Math.min(...rgb))/v:0;
+  const automatic=l.autoLuminosity!==false;
+  const attenuation=.9-(v>.5?.45:.05)*Math.abs(2*v-1)*Math.max(0,1-2*s);
+  const value=clamp(v,.125,.965);
+  const mapped=rgb.map(ch=>Math.round(255*(v?ch*value/v:value)));
+  ctx.save();
+  ctx.globalCompositeOperation="luminosity";
+  ctx.fillStyle=automatic?"rgb("+mapped.join(",")+")":tint;
+  ctx.globalAlpha=automatic?Math.min(1,.15+.88*alpha):(l.luminosity??72)/100;
+  ctx.fillRect(0,0,w,h);
+  ctx.globalCompositeOperation="color";
+  ctx.fillStyle=tint;ctx.globalAlpha=alpha*(automatic?attenuation:1);
+  ctx.fillRect(0,0,w,h);
+  if((l.noise??2)>0){
+    if(!noiseTile){
+      noiseTile=surfaceCanvas(128,128);
+      const c=noiseTile.getContext("2d"),tile=c.createImageData(128,128);
+      let state=8011;
+      for(let i=0;i<tile.data.length;i+=4){
+        state=(Math.imul(1664525,state)+1013904223)>>>0;
+        tile.data[i]=tile.data[i+1]=tile.data[i+2]=state>>>24;tile.data[i+3]=255;
+      }
+      c.putImageData(tile,0,0);
+    }
+    ctx.globalCompositeOperation="source-over";ctx.globalAlpha=(l.noise??2)/100;
+    ctx.fillStyle=ctx.createPattern(noiseTile,"repeat");ctx.fillRect(0,0,w,h);
+  }
+  ctx.restore();
+}
+
+function sample(c,l,paper,interactive,path){
   const matrix=c.getTransform(),density=Math.hypot(matrix.a,matrix.b);
   const scale=Math.min(l.sx,l.sy), sigma=(l.backdrop??12)*scale;
   // Bound temporary buffers on high-DPI screens or deliberately oversized objects.
@@ -90,9 +133,11 @@ function sample(c,l,paper,interactive){
   ctx.filter="blur("+(sigma*px)+"px) saturate("+(l.vibrancy??100)+"%)";
   ctx.drawImage(raw,-pad,-pad);ctx.filter="none";
   if(l.effect==="liquid"){
-    if(l.optics===2)pane.dataset.engine=refractV2(ctx,l,w,h,px*scale);
-    else refract(ctx,l,w,h,px*scale);
+    const field=contour(path,l,w,h);
+    if(l.optics===2)pane.dataset.engine=refractV2(ctx,l,w,h,px*scale,false,field);
+    else refract(ctx,l,w,h,px*scale,field);
   }
+  if(l.effect==="acrylic")acrylic(ctx,l,w,h);
   return pane;
 }
 
@@ -100,13 +145,13 @@ const cache=new WeakMap();
 
 // Per-canvas budget, so deleting a layer or switching documents cannot retain
 // unbounded high-resolution buffers. Reuse a pane only with an exact prefix hit.
-export function glass(c,l,layer,doc,stamp,interactive) {
+export function glass(c,l,layer,doc,stamp,interactive,path) {
   let pool=cache.get(c);
   if(!pool){pool={panes:new Map(),pixels:0};cache.set(c,pool)}
   let record=pool.panes.get(layer.id);
   if(!stamp||record?.stamp!==stamp){
     if(record){pool.pixels-=record.pixels;pool.panes.delete(layer.id)}
-    const pane=sample(c,l,doc.background,interactive);
+    const pane=sample(c,l,doc.background,interactive,path);
     record={stamp,pane,pixels:pane.width*pane.height};
     if(stamp){
       pool.pixels+=record.pixels;pool.panes.set(layer.id,record);
@@ -121,26 +166,24 @@ export function glass(c,l,layer,doc,stamp,interactive) {
     // Cast a shadow outside the lens without painting over its transparent center.
     const cutout=new Path2D(),margin=Math.max(512,3*c.shadowBlur/Math.hypot(c.getTransform().a,c.getTransform().b));
     cutout.rect(-margin,-margin,l.w+2*margin,l.h+2*margin);
-    if(l.kind==="ellipse"){
-      cutout.moveTo(l.w,l.h/2);cutout.ellipse(l.w/2,l.h/2,l.w/2,l.h/2,0,0,2*Math.PI);
-    }else cutout.roundRect(0,0,l.w,l.h,Math.max(0,l.radius||0));
-    c.save();c.clip(cutout,"evenodd");c.filter="none";c.fill();c.restore();
+    cutout.addPath(path);
+    c.save();c.clip(cutout,"evenodd");c.filter="none";c.fill(path);c.restore();
   }
   c.save();
   c.shadowColor="transparent";
-  c.clip();
+  c.clip(path);
   c.drawImage(record.pane,0,0,l.w,l.h);
   c.globalAlpha*=(l.tint??15)/100;
-  c.fill();
+  if(l.effect!=="acrylic")c.fill(path);
   c.restore();
   if(l.rim>0){
     c.save();
-    c.clip();c.shadowColor="transparent";c.filter="none";
+    c.clip(path);c.shadowColor="transparent";c.filter="none";
     const angle=l.optics===2?(l.light??-55)*Math.PI/180:0;
     const dx=l.optics===2?Math.cos(angle)*l.w/2:-l.w/2,dy=l.optics===2?Math.sin(angle)*l.h/2:-l.h/2;
     const g=c.createLinearGradient(l.w/2+dx,l.h/2+dy,l.w/2-dx,l.h/2-dy);
     for(const [at,a] of [[0,1],[.32,.32],[.56,.08],[1,.8]])g.addColorStop(at,"rgba(255,255,255,"+a+")");
-    c.strokeStyle=g;c.lineWidth=2*Math.min(l.sx,l.sy);c.globalAlpha*=l.rim/100;c.stroke();
+    c.strokeStyle=g;c.lineWidth=2*Math.min(l.sx,l.sy);c.globalAlpha*=l.rim/100;c.stroke(path);
     c.restore();
   }
 }

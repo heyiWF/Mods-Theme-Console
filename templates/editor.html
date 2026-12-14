@@ -1,16 +1,16 @@
-{% extends "base.html" %}{% block body %}<a href="/">← 主题管理</a>
+{% extends "base.html" %}{% block body %}<a href="/">{{tr("← 主题管理")}}</a>
 <form id="editor" data-product="{{product}}" data-theme="{{theme|tojson|forceescape}}" data-slots="{{slots|tojson|forceescape}}" method="post" action="/{{product}}/save" enctype="multipart/form-data">
 {{csrf()}}<input type="hidden" name="number" value="{{number}}"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="source" value="{{source}}"><input type="hidden" name="source_version" value="{{source_version}}">
-<header><div><div class="eyebrow">{{names[product]}}</div><h1>{{'编辑草稿' if number else '创建新版本' if source else '新建主题'}}</h1></div>
-<div class="row"><label class="button">导入 JSON<input id="import" type="file" accept=".json" hidden></label><button class="primary">保存草稿</button></div></header>
+<header><div><div class="eyebrow">{{names[product]}}</div><h1>{{tr("编辑草稿") if number else tr("创建新版本") if source else tr("新建主题")}}</h1></div>
+<div class="row"><label class="button">{{tr("导入 JSON")}}<input id="import" type="file" accept=".json" hidden></label><button class="primary">{{tr("保存草稿")}}</button></div></header>
 <p id="error" role="alert" hidden class="notice error"></p>
-<div class="two"><div><section class="panel block"><h2>基本信息</h2>
-<label>主题简介<textarea name="description" maxlength="500">{{description}}</textarea></label><div class="fields"><label>名称<input id="title" maxlength="80" required></label><label>作者<input id="author" maxlength="80" required></label>
-<label>主题 ID<input id="id" maxlength="120" spellcheck="false" required {{'readonly' if source}}></label><label>版本号<input id="version" type="number" min="1" max="2147483647" required></label>
-<label>渲染模板<select id="renderer" {{'disabled' if source}}></select></label><label>规范版本<select id="schemaVersion"></select></label></div></section>
-<section class="panel block"><h2>样式与默认值</h2><p>勾选要覆盖的属性，其余继承模板。透明度使用 ARGB 的前两位。</p><div class="fields" id="styles"></div></section>
-<section class="panel block" id="assets" hidden><h2>图片与字体</h2><div id="image"></div><div id="fonts"></div></section>
-</div><div class="sticky"><section class="panel block"><h2>配色预览</h2><div id="preview"></div><p>仅示意配色。版式、字体和动效以 Android 实际渲染为准。</p></section>
-<section class="panel block"><h2>主题描述</h2><p>可直接编辑 JSON，再将内容应用到表单。</p><textarea id="json" spellcheck="false" rows="12"></textarea>
-<div class="row"><button type="button" id="apply">应用 JSON</button><button type="button" id="export" class="link">导出文件</button></div></section></div></div>
+<div class="two"><div><section class="panel block"><h2>{{tr("基本信息")}}</h2>
+<label>{{tr("主题简介")}}<textarea name="description" maxlength="500">{{description}}</textarea></label><div class="fields"><label>{{tr("名称")}}<input id="title" maxlength="80" required></label><label>{{tr("作者")}}<input id="author" maxlength="80" required></label>
+<label>{{tr("主题 ID")}}<input id="id" maxlength="120" spellcheck="false" required {{'readonly' if source}}></label><label>{{tr("版本号")}}<input id="version" type="number" min="1" max="2147483647" required></label>
+<label>{{tr("渲染模板")}}<select id="renderer" {{'disabled' if source}}></select></label><label>{{tr("规范版本")}}<select id="schemaVersion"></select></label></div></section>
+<section class="panel block"><h2>{{tr("样式与默认值")}}</h2><p>{{tr("勾选要覆盖的属性，其余继承模板。透明度使用 ARGB 的前两位。")}}</p><div class="fields" id="styles"></div></section>
+<section class="panel block" id="assets" hidden><h2>{{tr("图片与字体")}}</h2><div id="image"></div><div id="fonts"></div></section>
+</div><div class="sticky"><section class="panel block"><h2>{{tr("配色预览")}}</h2><div id="preview"></div><p>{{tr("仅示意配色。版式、字体和动效以 Android 实际渲染为准。")}}</p></section>
+<section class="panel block"><h2>{{tr("主题描述")}}</h2><p>{{tr("可直接编辑 JSON，再将内容应用到表单。")}}</p><textarea id="json" spellcheck="false" rows="12"></textarea>
+<div class="row"><button type="button" id="apply">{{tr("应用 JSON")}}</button><button type="button" id="export" class="link">{{tr("导出文件")}}</button></div></section></div></div>
 </form>{% endblock %}

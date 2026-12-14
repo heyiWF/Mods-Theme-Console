@@ -13,7 +13,8 @@ precision highp float;
 uniform sampler2D source;
 uniform vec2 size, light;
 uniform float radius, band, travel, split, shine, reflection, magnification, depth;
-uniform bool oval;
+uniform bool oval, mapped;
+uniform highp sampler2D normals;
 out vec4 color;
 
 void main() {
@@ -21,7 +22,11 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, size.y-gl_FragCoord.y)-halfBox;
   vec2 n;
   float inside;
-  if (oval) {
+  if(mapped) {
+    vec4 f = floor(texelFetch(normals,ivec2(p+halfBox),0)*255.0+0.5);
+    n = f.rg/127.0-1.0;
+    inside = dot(f.ba,vec2(256.0,1.0))/32.0;
+  } else if (oval) {
     vec2 slope = p/(halfBox*halfBox);
     float rho = length(p/halfBox);
     float len = length(slope);
@@ -103,6 +108,13 @@ function createDevice(){
     uniforms[name]=gl.getUniformLocation(program,name);
   }
   gl.uniform1i(uniforms.source,0);
+  gl.uniform1i(uniforms.normals,1);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.activeTexture(gl.TEXTURE0);
   return {gl,canvas,uniforms};
 }
 
@@ -114,7 +126,14 @@ function gpu(ctx,w,h,params){
   if(canvas.height!==h)canvas.height=h;
   gl.viewport(0,0,w,h);
   gl.uniform2f(uniforms.size,w,h);
-  const {light,oval,...values}=params;
+  const {light,oval,field,...values}=params;
+  gl.uniform1i(uniforms.mapped,field?1:0);
+  if(field&&device.field!==field){
+    gl.activeTexture(gl.TEXTURE1);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,field);
+    gl.activeTexture(gl.TEXTURE0);
+    device.field=field;
+  }
   gl.uniform2fv(uniforms.light,light);
   gl.uniform1i(uniforms.oval,oval?1:0);
   for(const key in values)gl.uniform1f(uniforms[key],values[key]);
@@ -125,8 +144,9 @@ function gpu(ctx,w,h,params){
   return true;
 }
 
-export function refractV2(ctx,l,w,h,scale,software=false){
+export function refractV2(ctx,l,w,h,scale,software=false,field=null){
   const params=parameters(l,w,h,scale);
+  params.field=field;
   if(!software){
     try {if(gpu(ctx,w,h,params))return "WebGL 2"}
     catch(error){device=null;console.warn("Glass shader unavailable",error)}
@@ -151,7 +171,11 @@ function cpu(ctx,w,h,p){
     for(let x=0;x<w;x++){
       const px=x+.5-a;
       let nx,ny,inside;
-      if(p.oval){
+      if(p.field){
+        const i=(y*w+x)*4;
+        nx=p.field[i]/127-1;ny=p.field[i+1]/127-1;
+        inside=(p.field[i+2]*256+p.field[i+3])/32;
+      }else if(p.oval){
         nx=px/(a*a);ny=py/(b*b);
         const len=Math.hypot(nx,ny),rho=Math.hypot(px/a,py/b);
         inside=len<1e-6?Math.min(a,b):(1-rho)*rho/len;

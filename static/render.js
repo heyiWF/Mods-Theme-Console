@@ -1,12 +1,12 @@
 import {fonts,paintText,roleOf} from "./typography.js";
-import {paintElement} from "./elements.js";
+import {paintElement,motif,isMaterialShape} from "./elements.js";
 import {values} from "./fields.js";
 
 import {glass} from "./glass.js";
 import {drawComponent} from "./material.js";
 
 export const names = {
-  motif:"Material 造型",material:"旧版静态图层",
+  motif:"Material 形状",material:"旧版静态图层",
   text:"文本", field:"自定义", analog:"表盘",month:"月历",week:"周历",progress:"时间进度",
   rect:"矩形",ellipse:"椭圆",triangle:"三角形",diamond:"菱形",polygon:"多边形",star:"星形",
   line:"线条",arrow:"箭头",ring:"圆环",arc:"圆弧",heart:"心形",cross:"十字",tag:"标签",bubble:"气泡",wave:"波浪",
@@ -75,12 +75,15 @@ export function adapt(layer,doc,screen) {
     h:Math.max(1,layer.h*sy+(doc.mode==="adaptive"&&layer.anchorY==="stretch"?dy:0)),sx,sy};
 }
 
+const closedShapes=new Set(["rect","ellipse","triangle","diamond","polygon","star","arrow","heart","cross","tag","bubble","wave","motif"]);
+export const supportsSurface=kind=>closedShapes.has(kind);
 const tau=2*Math.PI;
 function shape(c,l) {
   const {kind:k,w,h}=l;
   const rad=Math.max(0,Math.min(w/2,h/2,l.radius||0));
-  c.beginPath();
-  if(k==="rect"||k==="progress"||k==="image"||k==="video")c.roundRect(0,0,w,h,rad);
+  c.beginPath?.();
+  if(k==="motif")motif(c,l.motif,w,h,l.petals,l.roundness);
+  else if(k==="rect"||k==="progress"||k==="image"||k==="video")c.roundRect(0,0,w,h,rad);
   else if(k==="ellipse"||k==="arc"||k==="ring") {
     const a=(l.start??-90)*tau/360;
     c.ellipse(w/2,h/2,w/2,h/2,0,a,a+(k==="arc"?l.sweep??230:360)*tau/360);
@@ -202,26 +205,31 @@ function paintLayers(c,doc,screen,now,media,interactive) {
       if(l.gradient){
         const a=(l.angle||0)*tau/360,dx=Math.cos(a)*w/2,dy=Math.sin(a)*h/2;
         const grad=c.createLinearGradient(w/2-dx,h/2-dy,w/2+dx,h/2+dy);
-        grad.addColorStop(0,l.fill||doc.accent);grad.addColorStop(1,l.gradient);c.fillStyle=grad;
+        grad.addColorStop(0,l.fill||doc.accent);
+        for(const stop of l.stops||[])grad.addColorStop(stop.at/100,stop.color);
+        grad.addColorStop(1,l.gradient);c.fillStyle=grad;
       }
       c.strokeStyle=l.stroke||"#000000";c.lineWidth=Math.max(.1,(l.strokeWidth||1)*scale);
       if(k==="material"){drawComponent(c,l);continue}
       const face=l.font==="StudioOverride"||fonts.includes(l.font)?l.font:l.font?"asset"+l.font:"sans-serif";
       const family=face+", sans-serif";
-      if(["analog","month","week","progress","motif"].includes(k)){paintElement(c,l,now,doc.locale,family);continue}
+      if(["analog","month","week","progress"].includes(k)||
+          (k==="motif"&&!isMaterialShape(l.motif)&&(!l.effect||l.effect==="none"))){paintElement(c,l,now,doc.locale,family);continue}
       if(["text","field"].includes(k)){
         paintText(c,layer,l,fields,now,doc.typography?.[roleOf(l)]);
         continue;
       }
       l.radius=(l.radius||0)*scale;
+      if(l.effect&&l.effect!=="none"&&supportsSurface(k)){
+        const path=new Path2D();
+        shape(path,l);
+        glass(c,l,layer,doc,stamp,interactive,path);
+        if(l.strokeWidth)c.stroke(path);
+        continue;
+      }
       shape(c,l);
       if(["line","ring","arc","path"].includes(k)){
         c.strokeStyle=c.fillStyle;c.stroke();continue;
-      }
-      if(l.effect&&l.effect!=="none"&&(k==="rect"||k==="ellipse")){
-        glass(c,l,layer,doc,stamp,interactive);
-        if(l.strokeWidth)c.stroke();
-        continue;
       }
       if(k==="image"||k==="video"){
         const asset=media.get(l.asset);

@@ -1,6 +1,6 @@
 import {validText,fontRefs} from "./typography.js";
 import {validElement} from "./elements.js";
-import {names} from "./render.js";
+import {names,supportsSurface} from "./render.js";
 import {components} from "./material.js";
 
 // A preview has no executable entries. Header followed by assets in digest order.
@@ -34,7 +34,14 @@ function checkDocument(doc){
     expect(inRange(l.x,-16384,16384)&&inRange(l.y,-16384,16384)&&inRange(l.w,1,16384)&&inRange(l.h,1,16384));
     for(const [key,value] of Object.entries(l)){
       if(key==="runs")continue;
-      if(key==="points"){
+      if(key==="stops"){
+        expect(validColor(l.gradient)&&Array.isArray(value)&&value.length<=14);
+        let last=0;
+        for(const s of value){
+          expect(s&&Object.keys(s).length===2&&validColor(s.color)&&Number.isInteger(s.at)&&last<s.at&&s.at<100);
+          last=s.at;
+        }
+      }else if(key==="points"){
         expect(Array.isArray(value)&&value.length<=2000&&value.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>inRange(n,-2,2))));
       }else expect(typeof value==="boolean"||inRange(value,-16384,16384)||typeof value==="string"&&value.length<=(key==="text"?2000:200));
     }
@@ -43,8 +50,14 @@ function checkDocument(doc){
       ["thickness",1,80],["bend",0,48],["tint",0,100],["vibrancy",0,240],["rim",0,100],["light",-180,180]]){
       if(key in l)expect(inRange(l[key],lo,hi));
     }
-    if(l.effect&&l.effect!=="none"){
-      expect(["ellipse","rect"].includes(l.kind)&&["blur","frost","liquid"].includes(l.effect)&&++lenses<=12);
+    if(["noise","luminosity","autoLuminosity","acrylicColor"].some(key=>key in l)){
+      expect(l.effect==="acrylic"&&(!("acrylicColor" in l)||validColor(l.acrylicColor))
+        &&(!("autoLuminosity" in l)||typeof l.autoLuminosity==="boolean")
+        &&(!("noise" in l)||inRange(l.noise,0,20))&&(!("luminosity" in l)||inRange(l.luminosity,0,100)));
+    }
+    if(["effect","backdrop","tint","vibrancy","rim","bend","thickness","light"].some(key=>key in l)){
+      expect(supportsSurface(l.kind)&&["none","blur","frost","liquid","acrylic"].includes(l.effect));
+      if(l.effect!=="none")expect(++lenses<=12);
     }
     if(l.kind==="video")expect(++videos<=3);
     if(l.kind==="image"||l.kind==="video"){

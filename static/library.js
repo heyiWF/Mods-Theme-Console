@@ -1,4 +1,5 @@
 import {gallery,starter} from "./templates.js";
+import {t,translatePresets} from "./i18n.js";
 import {draw} from "./render.js";
 
 // Load project data only when the card approaches the viewport. Thumbnails never autoplay video.
@@ -39,9 +40,10 @@ function browse(type){
   gallery(document.getElementById("samples"),type,(key,name)=>{
     kind.value=type;
     create.elements.preset.value=key;
-    if(!create.elements.title.value.trim())create.elements.title.value=name;
+    if(!create.elements.title.value.trim())create.elements.title.value=t(name);
     chooser.close();create.requestSubmit();
   });
+  translatePresets(document.getElementById("samples"));
 }
 kind.onchange=()=>{create.elements.preset.value=""};
 document.getElementById("browse").onclick=()=>{browse(kind.value);chooser.showModal()};
