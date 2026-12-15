@@ -45,6 +45,8 @@ def release(page, product, sample):
         assert catalog(http, product) == before
         page.goto(detail)
         page.locator(f'form[action$="/{operation}"] button').click()
+        if operation == "publish":
+            page.locator(".mods-confirm .mods-ok").click()
         page.wait_for_url(BASE + "/")
         assert "成功" in page.get_by_role("status").first.inner_text()
     current = catalog(http, product)
@@ -61,6 +63,9 @@ def release(page, product, sample):
         assert response.ok and hashlib.sha256(response.body()).hexdigest() == digest
     for action, listed in (("withdraw", False), ("relist", True)):
         page.locator(f'form[action$="/{key}/{action}"] button').click()
+        with page.expect_response(lambda r: r.url.endswith(f"/{key}/{action}") and r.request.method == "POST"):
+            page.locator(".mods-confirm .mods-ok").click()
+        page.wait_for_load_state()
         page.get_by_role("status").first.wait_for()
         assert item()["listed"] is listed
 
