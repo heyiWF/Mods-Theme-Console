@@ -25,6 +25,16 @@ upgrade 在更新代码前备份。若网络不可用，先保留备份和运行
 - 账号名固定，作品绑定随机 ID。同名重建不会恢复权限。离职交接优先停用账号，交接前让新负责人以可编辑成员身份制作自己的副本。删除账号不会抹去历史投稿或转让所有权。作品的公开作者为投稿账号名，显示名仅用于面板。
 - 运营统计以两个库的记录分别计算当前主题和草稿数量、累计流程操作、近 30 天按 UTC 日汇总的操作次数。不采集设备、用户活跃或下载统计。
 
+## 双画板与草稿持久化
+
+[使用指南](USER_GUIDE.md) 提供从创作到发布的完整示例、[快捷键](USER_GUIDE.md#keys)与[自定义字段速查](USER_GUIDE.md#fields)。
+
+- 单画板保持原结构。双画板用根节点保存竖屏，`landscape` 子对象保存横屏的 `width`、`height`、`dpi`、`mode`、`background`、`accent` 和 `layers`。按目标视口宽大于高选择横屏。两组图层独立校验，资源按两组引用的并集去重，包含隐藏层和文字选区。
+- 提交时生成两个方向的 JPEG。服务端校验、重新编码，清除元数据，在投稿与发布文档的 `previews.portrait` 和 `previews.landscape` 中保存 Base64。自动保存无需重复上传缩略图。客户端以详情目录的设计摘要验证文档，按摘要和方向缓存。旧作品缺少缩略图时仍可使用原生预览。
+- 保存接口接受 `document` 或 `patch` 二选一。增量项形如 `[["layers",0,"x"],24]`，省略值表示删除对象属性。数组增删时替换数组。最多 1024 个操作和 96 KiB，超过阈值或改动较大时浏览器提交完整文档。服务端先核对写权限和修订号，再在同一事务中应用、校验和写入。
+- 旧 JSON 下一次保存转为压缩基准。大对象存入 `draft_base`，标题和修订号保留在 `projects`。变更存入 `draft_delta`，达到 16 条或估算大小将超过基准时合并。标题单独修改时不重写基准。读取时依序还原并校验 `draft_tip` 中的 SHA-256。若校验失败，保留故障库，从可信备份恢复到空卷。请勿单独拷贝某张表。
+- 自动保存与已提交的审核版本互相独立。投稿和上架版本仍保存完整快照，发布读取无需重放草稿增量。
+
 ## 设计流程
 
 1. 在「我的主题库」输入名称，选择 ClockMods 时钟、ClockMods 日历或 CalendarMods 日历。每种类型有可直接修改的起始设计。新建后等「已保存」再关闭窗口。
@@ -147,7 +157,7 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 | 图层参数 | 含义与边界 |
 | --- | --- |
 | `blur`、`wrap` | 图层高斯模糊 0–64 dp。文本或字段的自动换行布尔值默认关闭 |
-| `effect` | 封闭填充形状可用 `none / blur / frost / liquid / acrylic`，每个作品最多 12 个开启材质的图层，包含隐藏层 |
+| `effect` | 封闭填充形状可用 `none / blur / frost / liquid / acrylic`，每块画板最多 12 个开启材质的图层，包含隐藏层 |
 | `backdrop`、`tint`、`vibrancy`、`rim` | 背景模糊 0–64 dp，着色 0–100%，饱和度 0–240%，高光 0–100% |
 | `bend`、`thickness`、`light` | 液态玻璃折射 0–48 dp、边缘 1–80 dp、光线 −180° 至 180° |
 | `analog / month / week / progress / motif` | 属性、取值范围和默认值见 `static/element-spec.js`。旧版 `material` 仅保留静态显示 |
@@ -166,7 +176,10 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 | 空格拖动 / 滚轮 / 0 | 平移、缩放、适应窗口 |
 | 方向键 / Shift + 方向键 | 1 dp 或 10 dp 微调 |
 | Ctrl 或 ⌘ + S、Z、Shift Z | 保存、撤销、重做 |
-| Ctrl 或 ⌘ + A、C、V、D | 全选、复制、粘贴、复制为新图层 |
+| Ctrl 或 ⌘ + A、X、C、V、D | 全选、剪切、复制、粘贴、复制为新图层 |
+| B、Shift 连续刷取 | 格式刷 |
+| Ctrl 或 ⌘ + Alt + C / V | 复制样式、粘贴样式 |
+| Ctrl 或 ⌘ + [ / ] | 置于底层、置于顶层 |
 | [ 或 ] / Delete / Esc | 调整层级、删除、结束预览或清除选择 |
 
 ## 动态字段

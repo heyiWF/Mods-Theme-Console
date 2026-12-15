@@ -1,22 +1,24 @@
 # Mods Theme Console
 
-为 [ClockMods Ultimate / Ultimate Compose](https://github.com/heyiWF/ClockMods) 和 [CalendarMods Pro](https://github.com/heyiWF/CalendarMods) 提供统一的主题运营后台。一个面板管理两个独立目录。支持图形化配色、图片与字体上传、JSON 导入导出、草稿、审核、驳回、发布、上下架、版本回退草稿与操作记录。
+一套管理面板，两套独立的主题与字体目录。为 [ClockMods Ultimate / Ultimate Compose](https://github.com/heyiWF/ClockMods) 和 [CalendarMods Pro](https://github.com/heyiWF/CalendarMods) 提供设计、协作、审核和发布工具。
+
+**[完整使用指南（Markdown）](USER_GUIDE.md)** · [一次部署三个服务](#一次部署三个服务) · [备份与恢复](#维护升级与恢复)
+
+| 角色 | 常用入口 |
+| --- | --- |
+| 开发者 | [创建作品](USER_GUIDE.md#library) · [画板工具](USER_GUIDE.md#editor) · [自定义字段速查](USER_GUIDE.md#fields) · [字体与长文本](USER_GUIDE.md#fonts) · [快捷键](USER_GUIDE.md#keys) |
+| 运营人员 | [审核、上架与版本管理](USER_GUIDE.md#operate) · [原生模板与商店字体](USER_GUIDE.md#native) |
+| 管理员 | [用户和权限](USER_GUIDE.md#accounts) · [排障](USER_GUIDE.md#fix) · [服务维护](USER_GUIDE.md#maintain) |
 
 ## 开发者工作台
 
-[账号与权限、编辑器操作、动态字段、设备模拟及发布协议](STUDIO.md)
+开发者可用 12 套画板模板、61 款预设、动态历法字段和多媒体设计只读主题。竖屏和横屏可以分别排版，使用网格吸附、像素标尺、格式刷和设备预设检查效果。浏览器只上传变化的属性或必要的完整文档，服务端用压缩增量和校验摘要保存工作稿。投稿后，运营可以并排查看两个方向的商店缩略图，并打开对应的只读设计快照。
 
-管理员在「用户管理」邀请成员。开发者可在私人主题库中拖放图层、上传素材、共享作品并投稿。运营人员可查看审核快照、处理上架下架并查阅统计。三个 Android 客户端默认离线，完整自由图层另有版本化 API，现有原生模板只读取兼容样式。
+![横屏编辑与像素标尺](docs/guide-boards.png)
 
-编辑器提供 [12 套模板与 61 款 Material 风格预设](STUDIO.md#material-风格元素)，用表盘、月历、周历、进度和造型组合只读主题。支持[选区字体和字号、时间冒号对齐、溢出滚动与三类文字动画](STUDIO.md#选区样式分类与溢出)。开发者可填写主题简介，投稿前会提示未在商店上架的推荐字体。运营在 [字体商店](STUDIO.md#推荐字体和主题详情) 核实许可后独立上架字体。
+[Studio 技术参考](STUDIO.md) · [形状、材质和多段渐变](SURFACES.md) · [图标来源](static/SYMBOLS-NOTICE.txt) · [玻璃算法参考](static/GLASS-NOTICES.txt)
 
-[形状、材质和渐变](SURFACES.md) 介绍 35 种 AndroidX 轮廓、模糊玻璃、Fluent 亚克力和最多 16 个色标的渐变。登录页、工作台与画板均可切换简体中文、繁體中文和 English。
-
-液态玻璃支持 WebGL 2 与 CPU 回退，可对照经典与增强折射，调整色散、反射、深度和中心放大。选择「导出 → 离线预览包 .mods」，即可在三个 Android 分支的主题商店中打开预览。[操作说明和渲染测试](STUDIO.md#增强折射与材质对照) · [开源实现与许可](static/GLASS-NOTICES.txt)
-
-![时钟设计与表盘预设](docs/studio-editor.png)
-
-[玻璃参数](docs/studio-lens.png) · [模板选择](docs/studio-gallery.png) · [经典时钟](docs/studio-clock.png) · [ClockMods 日历](docs/studio-calendar.png) · [CalendarMods 日历](docs/studio-pro.png)
+面板、登录页与编辑器均支持简体中文、繁體中文和 English。三个客户端默认保持离线。可通过「导出 → 离线预览包 .mods」在对应的 Android 主题商店中打开预览，检查字体、材质、横竖屏和动态字段。设备模拟使用逻辑 DPI，最终效果应在目标机型上复核。
 
 ## 界面预览
 
@@ -68,7 +70,7 @@ ssh -N -L 8780:127.0.0.1:8780 user@server
 | ClockMods ultimate、ultimate-compose | `-Pthemes.baseUrl=https://themes.example.org/clockmods` |
 | CalendarMods pro | `-Pthemes.baseUrl=https://themes.example.org/calendarmods` |
 
-基础地址末尾不带斜杠。客户端会追加 /v1/catalog 和 /v1/assets/{sha256}。不填写参数不会发起在线同步。两个服务使用不同路径，避免交叉缓存。外部反代需去掉应用前缀，保留 ETag、If-None-Match 和 304 响应。示例域名需要自行替换。
+基础地址末尾不带斜杠。启用后，客户端读取 /v2/catalog、/v1/designs/、/v1/fonts 和 /v1/assets/，旧目录 /v1/catalog 继续保留。不填写参数不会发起在线同步。两个服务使用不同路径，避免交叉缓存。外部反代需去掉应用前缀，保留 ETag、If-None-Match 和 304 响应。示例域名需要自行替换。
 
 ```sh
 curl -fsS http://127.0.0.1:8780/health
@@ -78,23 +80,9 @@ curl -i http://127.0.0.1:8766/v1/catalog
 
 ## 运营操作
 
-1. 登录后在「主题管理」按产品、状态筛选，支持标题、ID、作者和模板搜索。右上角「新建主题」选择产品。ClockMods 同时包含时钟与日历模板，CalendarMods 包含 Pro 的 11 种模板。
-2. 编辑主题名、作者、稳定 ID 和版本。ClockMods 时钟使用 remote.clock. 前缀，日历和 Pro 使用 remote.calendar.。ID 使用小写英文字母和数字，分段可用点或连字符。首次版本一般为 1。同一 ID 后续版本必须递增，不能更换渲染器。不同产品的 ID 空间相互独立。
-3. 仅勾选需要改变的属性。颜色格式为 #AARRGGBB，ClockMods 时钟颜色需完全不透明。配色示意用于快速检查色值。最终排版、字体和动态效果需在 Android 预览页核实。也可导入 vendor 下相应仓库 examples/theme.json，或直接编辑右侧 JSON 并点击「应用 JSON」。
-4. Pro 图片模板可附加 PNG、JPEG、WebP，最大 8 MiB、6400 万像素。v2 起可配置 8 个以内的 TTF/OTF 字体，单个最大 16 MiB、合计最大 32 MiB。字体 ID 用小写英文开头，可含数字、连字符。默认字体填 template 或已声明的字体 ID。v3 可声明翻页动画、交互日历和通胜节日版式。JSON 导出只包含描述，图片与字体需单独保留。
-5. 「保存草稿」后核对作者、素材来源、授权、颜色和版本，点击「提交审核」。草稿和素材此时不出现在公开 API。编辑账号不能审核。审核账号可查看主题描述、旧版本对照、图片及资源摘要，选择通过或填写原因驳回。驳回后编辑、保存、重新提交。
-6. 审核通过后处于「待上架」，点击「上架」才写入公开快照。面板会再次校验版本与资源。发布、目录修订号、审核状态和审计记录在同一事务提交。若有人先发布了更高版本，请驳回并调整当前草稿。刷新页面可获取最新状态。
-7. 已发布主题点「版本」查看历史。创建新版本会复用旧素材，同时提升版本号。回退时从目标旧版创建新草稿，经审核后用更高版本发布。不要直接降低 version 或 revision。
-8. 下架仅从推荐中移除，用户既有安装和已发布的资源仍可使用。重新上架无需提高版本。ClockMods 同步后直接更新已安装配色，Pro 在商店点「更新」才下载新包；用户已修改的样式优先。
-9. 「操作记录」跨产品显示最近 200 次面板操作，时间为 UTC。每个服务当前支持最多 200 个主题 ID，含下架项，完整 JSON 快照上限 1 MiB。通过独立 CLI 发布会绕过面板流程，仅给受信任的运维人员主机和容器权限。
+使用[操作指南](USER_GUIDE.md#operate)核对从投稿到上架的每一步。开发者提交的版本仅在审核通过并完成上架后进入公开目录。每个服务支持最多 200 个主题 ID，含下架项，目录上限 1 MiB。独立 CLI 可直接写入，容器和主机权限只授予受信任的运维人员。
 
-### 用示例跑通一次流程
-
-在全新的测试环境登录面板，选择 ClockMods 并导入 [薄荷轨道](https://github.com/heyiWF/ClockMods-Backend/blob/main/examples/theme.json)。保存、提交、审核通过后，公开目录仍为空。首次点击上架后，确认 clockmods 的 revision 变成 1，calendarmods 保持为 0。两个 Ultimate 分支分别同步目录，在时钟商店找到并安装薄荷轨道。
-
-在版本记录中选「创建新版本」，保留 ID 和模板，修改强调色后发布。下一次同步应继承新强调色，保留原安装位置和个人修改过的其他属性。下架后推荐页应隐藏该主题，已安装页仍可使用。
-
-对 CalendarMods 可使用 [青湾](https://github.com/heyiWF/CalendarMods-Backend/blob/main/examples/theme.json) 作为起点，勾选附带图片并上传可分发的素材。测试默认填充和个人覆盖，发布新版本后在推荐页点击「更新」。模拟下载中断时，旧版应保持可用。可对比公开目录中的摘要和下载字节的 SHA-256。
+![同一投稿的两种方向与审核操作](docs/guide-review.png)
 
 ## 账号与权限
 
