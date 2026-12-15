@@ -15,6 +15,15 @@ async function paint(card){
   const base=card.dataset.project;
   const {doc}=await (await fetch(base+"/thumbnail")).json();
   const theme=doc.schema?doc:starter(card.dataset.kind,doc.preset);
+  if(theme.landscape){
+    const other=document.createElement("canvas");
+    other.setAttribute("aria-label",t("横屏"));
+    card.after(other);card.parentElement.classList.add("dual-tile");
+    await Promise.all([renderCard(card,theme,base),renderCard(other,{...theme,...theme.landscape},base)]);
+  }else await renderCard(card,theme,base);
+}
+
+async function renderCard(card,theme,base){
   const ratio=Math.min(420/theme.height,560/theme.width);
   card.width=Math.round(theme.width*ratio);card.height=Math.round(theme.height*ratio);
   const media=new Map();

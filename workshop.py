@@ -1,10 +1,13 @@
 """Account-scoped design documents and immutable submissions. No developer-supplied code."""
+import base64
 import hashlib
 import io
 import json
 import math
 import re
 import secrets
+
+import snapshots
 from pathlib import Path
 
 from flask import Blueprint, abort, g, redirect, render_template, request, send_file, url_for
@@ -20,7 +23,7 @@ LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidt
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
     points stops sides start sweep asset fit flipX flipY seconds weekStart accent lineHeight wrap
     effect backdrop tint vibrancy rim bend thickness light optics dispersion fresnel depth magnify
-    acrylicColor autoLuminosity noise luminosity
+    acrylicColor autoLuminosity noise luminosity refIndex specular sharpness innerShade edgeCurve
     runs role overflow motion speed pause gap
     component variant ink onColor icon state value index bind""".split())
 
@@ -61,7 +64,9 @@ EFFECTS = {"backdrop":(0,64), "vibrancy":(0,240), "rim":(0,100), "bend":(0,48),
            "thickness":(1,80), "light":(-180,180), "tint":(0,100)}
 
 
-OPTICS = {"dispersion": (0, 100), "fresnel": (0, 100), "depth": (0, 100), "magnify": (100, 135)}
+OPTICS = {"dispersion": (0, 100), "fresnel": (0, 100), "depth": (0, 100), "magnify": (100, 135),
+          "refIndex": (100, 300), "specular": (0, 200), "sharpness": (1, 64),
+          "innerShade": (0, 100), "edgeCurve": (25, 300)}
 
 
 def validate_style(layer):
@@ -165,12 +170,31 @@ def validate_text(layer):
         end = b
 
 
+def layers_of(doc):
+    yield from doc["layers"]
+    if "landscape" in doc:
+        yield from doc["landscape"]["layers"]
+
+
 def references(doc):
-    return {v for layer in doc["layers"] for v in (layer.get("asset"), *layer_fonts(layer))
+    return {v for layer in layers_of(doc) for v in (layer.get("asset"), *layer_fonts(layer))
             if v and re.fullmatch("[a-f0-9]{64}", v)}
 
 
 def validate(doc):
+    require(isinstance(doc, dict))
+    main = {k:v for k,v in doc.items() if k != "landscape"}
+    validate_board(main)
+    if "landscape" in doc:
+        wide = doc["landscape"]
+        require(isinstance(wide, dict) and set(wide) == {
+            "width", "height", "dpi", "mode", "background", "accent", "layers"})
+        validate_board({**main, **wide})
+        require(main["width"] < main["height"] and wide["width"] > wide["height"], "请检查横竖画板方向")
+        require(len(snapshots.encoded(doc)) <= 512 * 1024, "画板描述超过 512 KiB")
+
+
+def validate_board(doc):
     require(isinstance(doc, dict) and set(doc) <= {"schema", "width", "height", "dpi", "background",
             "accent", "layers", "mode", "renderer", "locale", "grid","description"})
     require(isinstance(doc.get("description",""),str) and len(doc.get("description","")) <= 500, "简介最多 500 字")
@@ -225,6 +249,31 @@ def validate(doc):
     require(len(json.dumps(doc, ensure_ascii=False).encode()) <= 512 * 1024, "画板描述超过 512 KiB")
 
 
+def preview_images(doc):
+    # Do not persist arbitrary uploaded containers, EXIF or author-supplied MIME types.
+    previews = {}
+    for name in ("portrait", "landscape"):
+        file = request.files.get(name)
+        if not file:
+            continue
+        try:
+            data = file.read(150001)
+            require(len(data) <= 150000)
+            with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
+                w, h = image.size
+                require(1 <= min(w,h) and max(w,h) <= 640)
+                if "landscape" in doc:
+                    require((w > h) == (name == "landscape"))
+                result = io.BytesIO()
+                image.convert("RGB").save(result, "JPEG", quality=86, optimize=True)
+                require(result.tell() <= 150000)
+                previews[name] = base64.b64encode(result.getvalue()).decode("ascii")
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            raise ValueError("预览图无效") from exc
+    require(not previews or len(previews) == 2, "预览图无效")
+    return previews
+
+
 def publish_design(db, number, manifest):
     submission = db.execute("SELECT * FROM submissions WHERE draft=?", (number,)).fetchone()
     if not submission:
@@ -254,7 +303,7 @@ def native_manifest(project, doc, version, media):
                 m.update(imageAsset=True)
                 files["image"] = media[first["asset"]]["content"]
                 m["defaults"]["fill"] = {"contain":"fit","stretch":"stretch"}.get(first.get("fit"),"crop")
-        fonts = list(dict.fromkeys(f for l in doc["layers"] for f in layer_fonts(l) if f in media))
+        fonts = list(dict.fromkeys(f for l in layers_of(doc) for f in layer_fonts(l) if f in media))
         if fonts:
             m["fonts"] = []
             for digest in fonts:
@@ -361,7 +410,7 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             shares = {users[uid]:bool(edit) for uid, edit in db.execute(
                 "SELECT member,editing FROM collaborators WHERE project=?", (key,)) if uid in users}
             data = dict(title=p["title"], key=key, kind=p["kind"], product=product, rev=p["rev"],
-                        canEdit=p["editable"], owner=p["mine"], doc=json.loads(p["body"]),
+                        canEdit=p["editable"], owner=p["mine"], doc=snapshots.load(db,p),
                         files=library_files(db, key), shares=shares, status=p["state"], note=p["note"],
                         base=url_for("studio.board",product=product,key=key))
             return render_template("board.html", config=data)
@@ -370,7 +419,7 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
     def thumbnail(product, key):
         with connect(paths[product]) as db:
             p = access(db,key)
-            return {"doc":json.loads(p["body"])}
+            return {"doc":snapshots.load(db,p)}
 
     @studio.get("/<product>/<key>/revision")
     def rev(product, key):
@@ -380,28 +429,33 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
 
     @studio.post("/<product>/<key>/save")
     def save(product,key):
-        doc = services[product].encode(json.loads(request.form["document"]))
-        validate(json.loads(doc))
         with connect(paths[product], True) as db:
             p = access(db,key,write=True)
             revision(p)
+            require(("patch" in request.form) != ("document" in request.form))
+            operations = None
+            if "patch" in request.form:
+                raw = request.form["patch"]
+                require(len(raw.encode()) <= snapshots.MAX_PATCH, snapshots.INVALID)
+                operations = json.loads(raw)
+                parsed = snapshots.apply(snapshots.load(db,p), operations)
+            else:
+                parsed = json.loads(request.form["document"])
+            validate(parsed)
             meta = library_files(db,key)
-            parsed = json.loads(doc)
             m,_ = native_manifest(p, {**parsed,"layers":[]}, 1, {})
             services[product].validate(m)
             prior = db.execute("SELECT renderer FROM themes WHERE id=?", (m["id"],)).fetchone()
             require(not prior or prior[0]==m["renderer"], "已上架的作品需保留原生模板，可创建副本更换")
             require(references(parsed) <= meta.keys(), "请先上传素材")
-            for layer in parsed["layers"]:
+            for layer in layers_of(parsed):
                 if layer["kind"] in ("image", "video") or "asset" in layer:
                     require(layer["kind"] in ("image","video") and
                             meta[layer["asset"]]["mime"].startswith(layer["kind"]+"/"), "素材类型错误")
                 for f in layer_fonts(layer):
                     if f in meta:
                         require(meta[f]["mime"].startswith("font/"), "字体类型错误")
-            db.execute("""UPDATE projects SET title=?,body=?,rev=rev+1,updated=CURRENT_TIMESTAMP
-                       WHERE id=?""", (title(),doc,key))
-            return {"rev":p["rev"]+1}
+            return snapshots.write(db, p, title(), parsed, operations)
 
     @studio.post("/<product>/<key>/share")
     def share(product,key):
@@ -425,7 +479,7 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             if not p["mine"] and not p["editing"]:
                 abort(403)
             db.execute("INSERT INTO projects(id,owner,kind,title,body) VALUES(?,?,?,?,?)",
-                       (new_key,g.uid,p["kind"],p["title"][:36]+" 副本",p["body"]))
+                       (new_key,g.uid,p["kind"],p["title"][:36]+" 副本",snapshots.encoded(snapshots.load(db,p))))
             db.execute("INSERT INTO media SELECT ?,digest,mime,label,content FROM media WHERE project=?", (new_key,key))
         return redirect(url_for("studio.board",product=product,key=new_key))
 
@@ -508,8 +562,8 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
         with connect(paths[product],True) as db:
             p = access(db,key,owner=True,write=True)
             revision(p)
-            live = json.loads(p["body"])
-            if live.get("layers"):
+            live = snapshots.load(db,p)
+            if "layers" in live:
                 require(digest not in references(live), "画板正在使用此素材")
             for doc, in db.execute("SELECT document FROM submissions WHERE project=?", (key,)):
                 require(digest not in json.loads(doc)["resources"], "历史提交引用了此素材")
@@ -524,7 +578,7 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             return media_response(db, key, digest)
 
     def unlisted(db, doc, meta):
-        used = {f for layer in doc["layers"] for f in layer_fonts(layer) if f in meta}
+        used = {f for layer in layers_of(doc) for f in layer_fonts(layer) if f in meta}
         return [{"digest":f, "name":meta[f]["label"]} for f in sorted(used)
                 if not db.execute("SELECT 1 FROM font_shelf WHERE sha256=? AND listed=1",(f,)).fetchone()]
 
@@ -533,7 +587,7 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
         with connect(paths[product]) as db:
             p = access(db,key,owner=True,write=True)
             revision(p)
-            return {"missing": unlisted(db,json.loads(p["body"]),library_files(db,key))}
+            return {"missing": unlisted(db,snapshots.load(db,p),library_files(db,key))}
 
     @studio.post("/<product>/<key>/submit")
     def submit(product, key):
@@ -541,8 +595,8 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
         with connect(paths[product], True) as db:
             p = access(db, key, owner=True, write=True)
             revision(p)
-            doc = json.loads(p["body"])
-            require(doc.get("layers"), "请先保存包含图层的设计")
+            doc = snapshots.load(db,p)
+            require(doc.get("layers") and ("landscape" not in doc or doc["landscape"].get("layers")), "请先保存包含图层的设计")
             validate(doc)
             meta = library_files(db,key)
             missing = unlisted(db,doc,meta)
@@ -563,6 +617,10 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             check_version(db, m)
             service.inspect_package(m, files)
             inspect_files(files)
+            previews = preview_images(doc)
+            if previews:
+                doc["previews"] = previews
+            require(len(service.encode(doc)) <= 1024 * 1024, "预览包超出限制")
             number = db.execute("INSERT INTO drafts(manifest,actor,state) VALUES(?,?,'pending')",
                                 (service.encode(m),g.user)).lastrowid
             db.executemany("INSERT INTO draft_files VALUES(?,?,?)", [(number,k,v) for k,v in files.items()])
@@ -570,6 +628,17 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
             db.execute("UPDATE projects SET latest=?,rev=rev+1,updated=CURRENT_TIMESTAMP WHERE id=?", (number,key))
             audit(db,"submit",m["id"],m["version"])
             return {"draft":number}
+
+    @studio.get("/<product>/review/<int:number>/preview/<orientation>")
+    def preview(product, number, orientation):
+        if g.role not in ("admin","operator","reviewer"):
+            abort(403)
+        with connect(paths[product]) as db:
+            row = db.execute("SELECT document FROM submissions WHERE draft=?", (number,)).fetchone()
+            data = json.loads(row[0]).get("previews", {}).get(orientation) if row else None
+            if not data:
+                abort(404)
+            return send_file(io.BytesIO(base64.b64decode(data)), mimetype="image/jpeg")
 
     @studio.get("/<product>/review/<int:number>")
     @studio.get("/<product>/review/<int:number>/media/<digest>")
@@ -586,6 +655,7 @@ def register_workshop(app, paths, connect, services, inspect_files, audit, check
                 if digest not in doc["resources"]:
                     abort(404)
                 return media_response(db, r["project"], digest)
+            doc.pop("previews", None)
             meta = library_files(db,r["project"])
             data = dict(title=json.loads(r["manifest"])["title"],kind=r["kind"],product=product,
                         rev=r["revision"],canEdit=False,owner=False,review=number,doc=doc,

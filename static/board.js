@@ -1,4 +1,8 @@
 import {roles,motions,overflows,roleOf,selectionRange,styleSelection,rebase,fontRefs} from "./typography.js";
+import {symbol,iconButton} from "./icons.js";
+import {fieldGuide} from "./help.js";
+import {devices} from "./devices.js";
+import {savePayload} from "./changes.js";
 import {pack} from "./pack.js";
 import {t,translatePresets} from "./i18n.js";
 import {confirmAction} from "./controls.js";
@@ -19,10 +23,100 @@ function newDesign(preset){
   return design;
 }
 let doc=cfg.doc.schema?cfg.doc:newDesign(cfg.doc.preset);
+let alternate=doc.landscape||null;
+delete doc.landscape;
+const layoutKeys=["width","height","dpi","mode","background","accent","layers"];
+const layoutData=value=>Object.fromEntries(layoutKeys.map(k=>[k,value[k]]));
+const horizontal=value=>value.width>value.height;
+function project(){
+  if(!alternate)return doc;
+  return horizontal(doc)?{...doc,...alternate,landscape:layoutData(doc)}:{...doc,landscape:alternate};
+}
+function visibleBoard(){
+  if(!alternate||horizontal(screen)===horizontal(doc))return doc;
+  return {...doc,...alternate};
+}
+function restore(value,wide){
+  alternate=value.landscape||null;
+  delete value.landscape;
+  doc=value;
+  if(wide&&alternate)swapBoards();
+}
+function swapBoards(){
+  const old=layoutData(doc);
+  doc={...doc,...alternate};
+  alternate=old;
+}
+function flipArtboard(source){
+  const width=source.height,height=source.width;
+  const [w,h]=dims(source),sx=h/w,sy=w/h;
+  const result=structuredClone(layoutData(source));
+  result.width=width;result.height=height;
+  for(const l of result.layers){
+    const cx=(l.x+l.w/2)*sx,cy=(l.y+l.h/2)*sy;
+    // Keep relative centres but scale foreground content with the compressed axis.
+    // Otherwise a tall watch face overlaps the time on the first landscape frame.
+    if(l.x<=0&&l.y<=0&&l.w+l.x>=w&&l.h+l.y>=h){
+      l.x=rounded(l.x*sx);l.y=rounded(l.y*sy);
+      l.w=rounded(l.w*sx);l.h=rounded(l.h*sy);
+      continue;
+    }
+    const scale=Math.min(sx,sy);
+    l.w=Math.max(1,rounded(l.w*scale));l.h=Math.max(1,rounded(l.h*scale));
+    l.x=rounded(clamp(cx-l.w/2,-16384,16384));l.y=rounded(clamp(cy-l.h/2,-16384,16384));
+    if(l.size)l.size=Math.max(1,rounded(l.size*scale));
+    for(const run of l.runs||[])if(run.size)run.size=Math.max(1,rounded(run.size*scale));
+  }
+  return result;
+}
+function editOrientation(wide){
+  if(preview||drag||!alternate)return;
+  if(wide!==horizontal(doc))swapBoards();
+  $("device").selectedIndex=0;simulate(null);
+}
+function boardTabs(){
+  const pair=!!alternate;
+  $("rotate").hidden=pair&&!preview;
+  $("artboards").hidden=preview||(!editable&&!pair);
+  $("split").hidden=pair;
+  for(const key of ["portrait","landscape"]){
+    $(key).hidden=!pair;
+    $(key).setAttribute("aria-pressed",String((key==="landscape")===horizontal(doc)&&screen===doc));
+  }
+}
+on("split",()=>{
+  if(!canDraw())return toast(t("请先返回原始画板"));
+  if(doc.width===doc.height)return toast(t("请先将画板调整为非正方形"));
+  alternate=flipArtboard(doc);swapBoards();screen=doc;selection=[];
+  side="page";changed();fit();
+});
+on("portrait",()=>editOrientation(false));
+on("landscape",()=>editOrientation(true));
+async function removeAlternate(){
+  if(!canDraw()||!alternate||!await confirmAction(t("保留当前画板并删除另一方向的排版？可撤销。")))return;
+  alternate=null;changed();fit();
+}
+async function thumbnails(){
+  const result={},now=previewTime();
+  await document.fonts.ready;
+  for(const name of ["portrait","landscape"]){
+    const wide=name==="landscape";
+    const board=horizontal(doc)===wide?doc:alternate||doc;
+    const scale=Math.min(1,576/Math.max(board.width,board.height));
+    const c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round((wide?Math.max:Math.min)(board.width,board.height)*scale));
+    c.height=Math.max(1,Math.round((wide?Math.min:Math.max)(board.width,board.height)*scale));
+    if(alternate&&c.width===c.height){if(wide)c.height--;else c.width--}
+    draw(c.getContext("2d"),project(),{width:c.width,height:c.height,dpi:board.dpi*scale},now,media);
+    result[name]=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.9));
+    if(!result[name]||result[name].size>150000)throw Error(t("预览图无效"));
+  }
+  return result;
+}
 let screen=doc, zoom=1, offset=[0,0], preview=false, selection=[], tool=editable?"select":"pan", space=false;
 let drag=null, snapLines=[], clipboard=[], side="props", history=[], future=[], toastTimer, saveTimer, saving, conflict=false;
 const media=new Map(), failures=new Set();
-const newDoc=!cfg.doc.schema, serialize=()=>JSON.stringify([$("title").value,doc]);
+const newDoc=!cfg.doc.schema, serialize=()=>JSON.stringify([$("title").value,project()]);
 let current=serialize(), saved=newDoc&&editable?"":current;
 const selected=()=>doc.layers.filter(l=>selection.includes(l.id));
 const unlocked=()=>selected().filter(l=>!l.locked);
@@ -76,7 +170,7 @@ async function save() {
       while(current!==saved) {
         const snapshot=current,[title,body]=JSON.parse(snapshot);
         status(t("正在保存…"));
-        const res=await request("save",{title,rev:cfg.rev,document:JSON.stringify(body)});
+        const res=await request("save",{title,rev:cfg.rev,...savePayload(saved,body)});
         saved=snapshot;cfg.rev=res.rev;
       }
       status(t("已保存 · r")+cfg.rev);return true;
@@ -100,7 +194,9 @@ function changed(refresh=true) {
 }
 function travel(from,to) {
   if(!canDraw()||!from.length)return;
-  to.push(current);[$("title").value,doc]=JSON.parse(from.pop());screen=doc;
+  to.push(current);
+  const [title,body]=JSON.parse(from.pop());$("title").value=title;
+  restore(body,horizontal(doc));screen=doc;$("device").selectedIndex=0;
   selection=[];updateSave();refreshUI();fit();
 }
 function download(blob,ext) {
@@ -108,9 +204,9 @@ function download(blob,ext) {
   a.href=URL.createObjectURL(blob);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
 function exportDesign(){
-  const refs=new Set(doc.layers.flatMap(l=>[l.asset,...fontRefs(l)]));
+  const refs=new Set([...doc.layers,...(alternate?.layers||[])].flatMap(l=>[l.asset,...fontRefs(l)]));
   const resources=Object.fromEntries(Object.entries(cfg.files).filter(([key])=>refs.has(key)));
-  download(new Blob([JSON.stringify({...doc,resources},null,2)],{type:"application/json"}),"json");
+  download(new Blob([JSON.stringify({...project(),resources},null,2)],{type:"application/json"}),"json");
 }
 on("state",()=>{
   if(!conflict){save();return}
@@ -120,10 +216,11 @@ on("state",()=>{
 on("export",()=>{
   const box=dialog(t("导出设计"),t("PNG 按当前设备的物理像素导出，JSON 包含原始图层与素材索引。"));
   el("p",box,t("离线包包含完整设计和所有引用素材（含隐藏层）。在 Android 主题商店的「预览」中打开。"));
-  const bundle=btn(box,t("离线预览包 .mods"),async()=>{
+  const actions=el("div",box,null,"export-actions");
+  const bundle=btn(actions,t("离线预览包 .mods"),async()=>{
     bundle.disabled=true;bundle.textContent=t("正在打包…");
     try{
-      const data=await pack(structuredClone(doc),cfg.kind,cfg.files,async hash=>{
+      const data=await pack(structuredClone(project()),cfg.kind,cfg.files,async hash=>{
         const result=await fetch(cfg.base+"/media/"+hash);
         if(!result.ok||result.redirected)throw Error(t("无法读取素材"));
         return result.blob();
@@ -133,8 +230,8 @@ on("export",()=>{
     finally{bundle.disabled=false;bundle.textContent=t("离线预览包 .mods")}
   },"secondary");
   bundle.id="bundle";
-  btn(box,t("导出 JSON"),exportDesign,"secondary");
-  btn(box,t("下载 PNG"),()=>{render();canvas.toBlob(blob=>blob&&download(blob,"png"))},"primary");
+  btn(actions,t("导出 JSON"),exportDesign,"secondary");
+  btn(actions,t("下载 PNG"),()=>{render();canvas.toBlob(blob=>blob&&download(blob,"png"))},"primary");
   for(const [hash,file] of Object.entries(cfg.files)){
     const link=el("a",el("p",box),file.label);link.download=file.label;link.href=cfg.base+"/media/"+hash;
   }
@@ -191,8 +288,9 @@ on("submit",()=>{
     try {
       if(summary.value!==(doc.description||"")){doc.description=summary.value;changed(false)}
       if(!await save())throw Error($("state").textContent);
-      if(doc.layers.some(l=>l.kind==="video"&&!l.hidden&&media.get(l.asset)?.readyState<2))throw Error(t("请等待视频解码完成或替换无法播放的素材"));
-      if(failures.size&&doc.layers.some(l=>failures.has(l.asset)||fontRefs(l).some(f=>failures.has(f))))throw Error(t("部分素材无法解码，请替换后提交"));
+      const content=[...doc.layers,...(alternate?.layers||[])];
+      if(content.some(l=>l.kind==="video"&&!l.hidden&&media.get(l.asset)?.readyState<2))throw Error(t("请等待视频解码完成或替换无法播放的素材"));
+      if(failures.size&&content.some(l=>failures.has(l.asset)||fontRefs(l).some(f=>failures.has(f))))throw Error(t("部分素材无法解码，请替换后提交"));
       const {missing}=await request("font-check",{rev:cfg.rev});
       if(missing.length){
         const names=missing.map(f=>"• "+f.name+" ("+f.digest.slice(0,8)+")").join("\n");
@@ -201,13 +299,20 @@ on("submit",()=>{
           message.textContent=t("已取消投稿，草稿已保存。");send.disabled=false;return;
         }
       }
-      await request("submit",{rev:cfg.rev,confirmedFonts:missing.map(f=>f.digest).join(",")});location.assign("/studio?tab=pending");
+      const rev=cfg.rev,pictures=await thumbnails();
+      await request("submit",{rev,...pictures,confirmedFonts:missing.map(f=>f.digest).join(",")});location.assign("/studio?tab=pending");
     }catch(e){message.textContent=e.message;send.disabled=false}
   },"primary");
 });
 on("help",()=>{
   const box=dialog(t("快捷键与字段格式"));
+  const field=selected().length===1&&selected()[0].kind==="field"?selected()[0]:null;
+  fieldGuide(box,previewTime(),doc.locale,field?.format,field&&canDraw()&&!field.locked?value=>{
+    rebase(field,value);field.format=value;$("modal").close();changed();
+  }:null);
+  const keys=el("details",box);el("summary",keys,t("工具与快捷键"));
   for(const line of [
+    t("B 格式刷，Shift 连续套用，Esc 退出。Ctrl + X 剪切，Ctrl + Alt + C / V 复制或粘贴样式。右键可调整图层顺序。"),
     t("形状材质采样下方内容。选中填充形状后可设置模糊玻璃、亚克力或液态玻璃。"),
     t("预览为非交互展示。可在表盘、日历、时间进度和文字中分别选择推荐字体。"),
     t("V 选择　P 画笔　H 平移　空格拖动画布　滚轮缩放　0 适应"),
@@ -216,7 +321,7 @@ on("help",()=>{
     t("日期 yyyy yy YYY YYYY M MM MMM MMMM d dd DD E EEEE。使用单引号包裹原文，两个单引号表示一个单引号。"),
     t("时间 HH H hh h mm m ss s SSS a。可组合任意字段，如 yyyy年M月d日 EEEE · {农历}  {宜}。非节日时节日字段为空。"),
     t("画板按 dp 排版，像素 = dp × DPI / 160。切换设备只模拟显示；回到原始画板可继续编辑。")
-  ])el("p",box,line);
+  ])el("p",keys,line);
 });
 
 
@@ -333,7 +438,9 @@ on("templates",()=>{
   const grid=el("div",box,null,"preset-grid");
   gallery(grid,cfg.kind,key=>{
     if(!canDraw()||conflict)return toast(t("请先处理版本冲突"));
-    doc={...newDesign(key),renderer:doc.renderer,description:doc.description||""};
+    const next=newDesign(key);
+    if(alternate&&horizontal(doc)!==horizontal(next))Object.assign(next,flipArtboard(next));
+    doc={...next,renderer:doc.renderer,locale:doc.locale,description:doc.description||""};
     screen=doc;selection=[];side="props";$("modal").close();
     setTool("select");changed();fit();
   });
@@ -414,6 +521,7 @@ function add(data,point) {
     l.name=file.label;
   }
   l.x=rounded(x-l.w/2);l.y=rounded(y-l.h/2);
+  if($("snap").checked&&$("grid").checked){l.x=Math.round(l.x/8)*8;l.y=Math.round(l.y/8)*8}
   doc.layers.push(l);selection=[l.id];side="props";changed();
 }
 function loadAsset(file) {
@@ -434,7 +542,7 @@ function loadAsset(file) {
 const playing = new Set();
 function syncVideos(){
   const visible = document.hidden ? new Set() :
-    new Set(doc.layers.filter(l=>l.kind==="video"&&!l.hidden).map(l=>l.asset));
+    new Set(visibleBoard().layers.filter(l=>l.kind==="video"&&!l.hidden).map(l=>l.asset));
   for(const [hash,video] of media){
     if(!(video instanceof HTMLVideoElement))continue;
     if(!visible.has(hash)){
@@ -472,7 +580,7 @@ function assets() {
         if(obj instanceof HTMLVideoElement)obj.pause();
         if(obj instanceof FontFace)document.fonts.delete(obj);
         playing.delete(digest);media.delete(digest);
-        history=[];future=[];clipboard=[];assets();inspect();updateSave();
+        history=[];future=[];clipboard=[];paintSource=null;assets();inspect();updateSave();
       }catch(e){toast(e.message)}
     },"danger",t("删除未引用素材"));
     loadAsset(f);
@@ -497,21 +605,48 @@ on("local-font",async()=>{
     const faces=await window.queryLocalFonts();
     const box=dialog(t("本机字体"),t("列表只在本机展示。确认导入后，所选字体文件会上传到项目，分享或发布时随作品分发。"));
     const search=el("input",box);search.placeholder=t("搜索字体名称");
-    const list=el("select",box);list.size=9;list.className="face-list";
-    function filter(){
-      list.replaceChildren();
-      faces.forEach((face,i)=>{
-        if((face.fullName+" "+face.family+" "+face.postscriptName).toLowerCase().includes(search.value.trim().toLowerCase()))list.add(new Option(face.fullName,i));
-      });
-      if(list.options.length)list.selectedIndex=0;
+    const list=el("div",box,null,"face-list");
+    list.setAttribute("role","listbox");list.setAttribute("aria-label",t("本机字体"));
+    search.setAttribute("aria-label",search.placeholder);
+    let choice=null;
+    function select(item,focus=false){
+      if(choice){choice.tabIndex=-1;choice.setAttribute("aria-selected","false")}
+      choice=item;
+      if(!choice)return;
+      item.tabIndex=0;item.setAttribute("aria-selected","true");
+      if(focus){item.focus({preventScroll:true});item.scrollIntoView({block:"nearest"})}
     }
+    function filter(){
+      const query=search.value.trim().toLowerCase(),rows=document.createDocumentFragment();
+      faces.forEach((face,i)=>{
+        if(!(face.fullName+" "+face.family+" "+face.postscriptName).toLowerCase().includes(query))return;
+        const row=el("div",rows,null,"face-row");
+        row.setAttribute("role","option");row.setAttribute("aria-selected","false");row.tabIndex=-1;
+        row.dataset.index=i;
+        el("span",row,face.fullName);
+        const sample=el("span",row,"Aa 12:34");
+        sample.setAttribute("aria-hidden","true");sample.style.fontFamily=JSON.stringify(face.fullName)+","+JSON.stringify(face.family)+", sans-serif";
+        row.onclick=()=>select(row,true);
+      });
+      list.replaceChildren(rows);list.scrollTop=0;
+      select(list.firstElementChild);
+      if(!choice)el("small",list,t("无匹配项"));
+    }
+    list.onkeydown=e=>{
+      if(!choice)return;
+      const next={ArrowDown:choice.nextElementSibling,ArrowUp:choice.previousElementSibling,
+                  Home:list.firstElementChild,End:list.lastElementChild};
+      if(Object.hasOwn(next,e.key)){e.preventDefault();select(next[e.key]||choice,true)}
+    };
+    search.onkeydown=e=>{if(e.key==="ArrowDown"&&choice){e.preventDefault();select(choice,true)}};
     filter();search.oninput=filter;
-    const label=el("label",box),ok=el("input",label);ok.type="checkbox";
+    const actions=el("div",box,null,"font-confirm");
+    const label=el("label",actions),ok=el("input",label);ok.type="checkbox";
     label.append(t(" 我有权上传并重新分发此字体"));
-    btn(box,t("导入选中字体"),async()=>{
-      if(!ok.checked||!list.value)return toast(t("请选中字体并确认授权"));
+    btn(actions,t("导入选中字体"),async()=>{
+      if(!ok.checked||!choice)return toast(t("请选中字体并确认授权"));
       try{
-        const face=faces[Number(list.value)],blob=await face.blob();
+        const face=faces[Number(choice.dataset.index)],blob=await face.blob();
         $("content").closest("dialog").close();
         await upload([new File([blob],face.fullName,{type:blob.type})]);
       }catch{toast(t("无法读取该字体，可手动上传独立字体文件"))}
@@ -555,8 +690,9 @@ function layers(){
         const item=payload(e)?.layer,idx=doc.layers.findIndex(a=>a.id===item),dest=doc.layers.indexOf(l);
         if(idx>=0&&!doc.layers[idx].locked){doc.layers.splice(dest,0,doc.layers.splice(idx,1)[0]);changed()}
       };
-      btn(row,l.hidden?"○":"●",()=>{l.hidden=!l.hidden;changed()},"",t("显示 / 隐藏"));
-      btn(row,l.locked?"◆":"◇",()=>{l.locked=!l.locked;changed()},"",t("锁定 / 解锁"));
+      row.oncontextmenu=e=>openMenu(e,l);
+      iconButton(btn(row,"",()=>{l.hidden=!l.hidden;changed()}),l.hidden?"visibility_off":"visibility",t(l.hidden?"显示":"隐藏"));
+      iconButton(btn(row,"",()=>{l.locked=!l.locked;changed()}),l.locked?"lock":"lock_open",t(l.locked?"解锁":"锁定"));
     }
   }
 }
@@ -577,6 +713,112 @@ function remove(){
   if(!canDraw())return;
   const items=unlocked();doc.layers=doc.layers.filter(l=>!items.includes(l));selection=[];changed();
 }
+let paintSource,menu;
+const labelsText=["text","field","analog","progress","month","week"];
+function copyStyle(){
+  if(!selected().length)return toast(t("请先选择源图层"));
+  paintSource=structuredClone(selected().at(-1));
+}
+function applyStyle(targets=unlocked()){
+  if(!paintSource||!targets.length||!canDraw())return;
+  const source=paintSource;
+  const samples=targets.filter(item=>!item.locked);
+  if(source.effect&&source.effect!=="none"&&doc.layers.filter(l=>
+     (samples.includes(l)&&supportsSurface(l.kind))||(l.effect&&l.effect!=="none")).length>12)
+    return toast(t("背景材质上限 12 层"));
+  for(const dest of samples){
+    const keys=["opacity","shadow","blur","stroke","strokeWidth"];
+    if(!["image","video"].includes(source.kind)&&!["image","video"].includes(dest.kind))
+      keys.push("fill","gradient","angle","stops");
+    if(labelsText.includes(source.kind)&&labelsText.includes(dest.kind))
+      keys.push("font","size","spacing","italic","weight","align","lineHeight","accent");
+    if(supportsSurface(source.kind)&&supportsSurface(dest.kind))
+      keys.push("effect","tint","backdrop","rim","vibrancy","bend","thickness","light","acrylicColor","autoLuminosity","luminosity","noise",...Object.keys(advancedDefaults));
+    if(source.kind===dest.kind){
+      keys.push("radius","fit",...Object.keys(settings(dest.kind)).filter(k=>!["motif","period","direction","meter"].includes(k)));
+    }
+    for(const key of keys){
+      if(Object.hasOwn(source,key))dest[key]=structuredClone(source[key]);
+      else delete dest[key];
+    }
+  }
+  changed();
+}
+function brush(){
+  if(tool==="brush"){setTool("select");return}
+  if(!canDraw()||!selected().length)return toast(t("请先选择源图层"));
+  copyStyle();setTool("brush");toast(t("点击图层套用样式，按住 Shift 连续刷取"));
+}
+on("brush",brush);
+function extreme(top){
+  const group=unlocked(),rest=doc.layers.filter(l=>!group.includes(l));
+  doc.layers=top?[...rest,...group]:[...group,...rest];changed();
+}
+function cut(){
+  clipboard=structuredClone(unlocked());remove();
+}
+function closeMenu(){
+  menu?.remove();menu=null;
+}
+function openMenu(e,layer){
+  if(!canDraw())return;
+  e.preventDefault();closeMenu();
+  if(layer&&!selection.includes(layer.id))choose(layer);
+  if(!layer){selection=[];refreshUI()}
+  menu=el("div",document.body,null,"layer-menu");
+  menu.setAttribute("role","menu");
+  const action=(icon,key,fn,hint="",enabled=true)=>{
+    const b=btn(menu,"",()=>{closeMenu();fn()},"",t(key));
+    b.disabled=!enabled;b.setAttribute("role","menuitem");
+    b.append(symbol(icon));el("span",b,t(key));el("small",b,hint);
+  };
+  if(layer){
+    action("content_copy","复制",()=>{clipboard=structuredClone(selected())},"Ctrl C");
+    action("content_cut","剪切",cut,"Ctrl X",!!unlocked().length);
+  }
+  action("content_paste","粘贴",paste,"Ctrl V",!!clipboard.length);
+  if(layer){
+    el("hr",menu);
+    action("format_paint","格式刷",brush,"B");
+    action("content_copy","复制样式",copyStyle,"Ctrl Alt C");
+    action("content_paste_go","粘贴样式",()=>applyStyle(),"Ctrl Alt V",!!paintSource&&!!unlocked().length);
+    if(!layer.locked&&["field","text"].includes(layer.kind))
+      action("edit",layer.kind==="field"?"编辑格式":"编辑文字",()=>panel.querySelector("textarea")?.focus());
+    if(!layer.locked&&supportsSurface(layer.kind))
+      action("palette","形状材质",()=>panel.querySelector(".surface-picker button")?.focus());
+    if(!layer.locked&&["month","week","progress","analog"].includes(layer.kind))
+      action("tune","样式设置",()=>panel.querySelector("[data-prop=accent] + button")?.focus());
+    if(!layer.locked){
+      el("hr",menu);
+      action("arrow_upward","上移一层",()=>reorder(1),"]");
+      action("arrow_downward","下移一层",()=>reorder(-1),"[");
+      action("flip_to_front","置于顶层",()=>extreme(true),"Ctrl ]");
+      action("flip_to_back","置于底层",()=>extreme(false),"Ctrl [");
+    }
+    el("hr",menu);
+    action(layer.hidden?"visibility":"visibility_off",layer.hidden?"显示":"隐藏",()=>{layer.hidden=!layer.hidden;changed()});
+    action(layer.locked?"lock_open":"lock",layer.locked?"解锁":"锁定",()=>{layer.locked=!layer.locked;changed()});
+    if(!layer.locked)action("delete","删除",remove,"Del");
+  }else action("select_all","全选",()=>{selection=unlockedAll();refreshUI()},"Ctrl A");
+  const left=clamp(e.clientX,6,innerWidth-menu.offsetWidth-6),top=clamp(e.clientY,6,innerHeight-menu.offsetHeight-6);
+  menu.style.left=left+"px";menu.style.top=top+"px";
+  const options=[...menu.querySelectorAll("button:not(:disabled)")];
+  options[0]?.focus({preventScroll:true});
+  menu.onkeydown=e=>{
+    e.stopPropagation();
+    if(["Tab","Escape"].includes(e.key)){closeMenu();return}
+    if(!["ArrowUp","ArrowDown"].includes(e.key))return;
+    e.preventDefault();
+    options[(options.indexOf(document.activeElement)+(e.key==="ArrowUp"?-1:1)+options.length)%options.length]?.focus();
+  };
+}
+const unlockedAll=()=>doc.layers.filter(l=>!l.hidden&&!l.locked).map(l=>l.id);
+document.addEventListener("pointerdown",e=>{if(menu&&!menu.contains(e.target))closeMenu()},true);
+window.addEventListener("resize",closeMenu);
+stage.oncontextmenu=e=>{
+  const [x,y]=coords(e);
+  openMenu(e,doc.layers.slice().reverse().find(l=>hit({...l,locked:false},x,y)));
+};
 function paste(){
   if(!canDraw()||!clipboard.length)return;
   const copies=clipboard.slice(0,160-doc.layers.length).map(l=>({...structuredClone(l),id:id(),locked:false,x:l.x+10,y:l.y+10}));
@@ -592,11 +834,6 @@ const renderers={
   calendar:"calendar.agenda calendar.paper calendar.graphite calendar.carbon calendar.poster",
   pro:"illustration.v1 photo.v1 traditional.v1 canton.v1 auspicious.v1 peitaiyi.v1 golden.v1 good-day.v1 verse.v1 almanac.v1 hanging.v1"
 };
-const devices={
-  "原始画板":null,"小屏 · 16:9":[720,1280,320],"手机 · 20:9":[1080,2400,420],
-  "高清 · 19.5:9":[1440,3120,560],"平板 · 4:3":[2048,1536,320],
-  "横屏 · 16:10":[2560,1600,320],"桌面 · 16:9":[1920,1080,160],"自定义":[1200,1920,320]
-};
 for(const key of Object.keys(devices))$("device").add(new Option(t(key),key));
 function simulate(next){
   screen=next||doc;
@@ -607,12 +844,16 @@ function simulate(next){
 $("device").onchange=e=>{
   const d=devices[e.target.value];simulate(d?{width:d[0],height:d[1],dpi:d[2]}:null);
 };
-on("rotate",()=>{$("device").value="自定义";simulate({width:screen.height,height:screen.width,dpi:screen.dpi})});
+on("rotate",()=>{
+  const next={width:screen.height,height:screen.width,dpi:screen.dpi};
+  $("device").value="自定义";simulate(next);
+});
 on("now",()=>{$("time").value="";render()});
 on("preview",()=>{
   preview=!preview;
   document.body.classList.toggle("preview",preview);$("preview").textContent=preview?t("结束预览"):t("▷ 预览");
-  fit();refreshUI();
+  if(alternate&&!preview){$("device").selectedIndex=0;simulate(null)}
+  else{fit();refreshUI()}
 });
 for(const key of ["props","page","simulation"])on(key,()=>{side=key;inspect()});
 // Selection tools are separate from layer defaults. Keyboard focus can move
@@ -759,6 +1000,9 @@ function inspect(){
         if(side==="simulation"){
           $("device").value="自定义";simulate(next);return;
         }
+        if(alternate&&(next.width===next.height||horizontal(next)!==horizontal(doc))){
+          toast(t("请检查横竖画板方向"));inspect();return;
+        }
         obj[key]=next[key];changed();fit();return;
       }
       for(const l of obj===layer?unlocked():[obj]){
@@ -835,6 +1079,19 @@ function inspect(){
     el("small",box,dims(o).map(rounded).join(" × ")+" dp","full");
   }
   if(side==="simulation"){
+    section(t("设备预设"),screen,true);
+    const presets=el("div",box,null,"full devices");
+    for(const [name,values] of Object.entries(devices)){
+      if(!values||name==="自定义")continue;
+      const [width,height,dpi]=values;
+      const b=btn(presets,t(name),()=>{
+        $("device").value=name;simulate({width,height,dpi});
+      });
+      b.dataset.device=name;
+      b.setAttribute("aria-pressed",String($("device").value===name));
+      el("small",b,width+" × "+height+" · "+dpi+" dpi");
+    }
+    el("small",box,t("DPI 为模拟逻辑密度，可调整。像素尺寸使用屏幕原生分辨率。"),"full");
     dimensions(screen,true);
     el("p",sec,t("模拟设备不改变文档。点击适应可完整查看，点击缩放百分比按实际像素检查。"));
     btn(sec,t("返回原始画板"),()=>{$("device").selectedIndex=0;simulate(null)},"secondary");
@@ -842,6 +1099,7 @@ function inspect(){
     section(t("商店资料"),doc,canDraw());
     prop("description",t("主题简介"),"textarea","",0,0,true).maxLength=500;
     dimensions(doc,canDraw());
+    if(alternate&&canDraw())btn(sec,t("仅保留当前画板"),removeAlternate,"danger");
     prop("mode",t("屏幕适配"),{fit:t("等比完整"),cover:t("等比裁切"),stretch:t("拉伸铺满"),adaptive:t("锚点布局")},"fit",0,0,true);
     prop("locale",t("语言"),{"zh-CN":"简体中文","zh-TW":"繁體中文","en-US":"English","ja-JP":"日本語","ko-KR":"한국어"},"zh-CN",0,0,true);
     section(t("主题样式"),doc,canDraw());
@@ -994,6 +1252,11 @@ function inspect(){
             range("dispersion",t("色散"),20,0,100,"%");
             range("fresnel",t("菲涅尔反射"),40,0,100,"%");
             range("depth",t("径向深度"),30,0,100,"%");
+            range("refIndex",t("折射率 × 100"),150,100,300,"");
+            range("edgeCurve",t("边缘曲线"),100,25,300,"%");
+            range("specular",t("镜面高光"),l.rim??85,0,200,"%");
+            range("sharpness",t("高光锐度"),4,1,64,"");
+            range("innerShade",t("内阴影"),Math.round((l.rim??85)*.14),0,100,"%");
             range("magnify",t("中心放大"),100,100,135,"%");
             el("small",box,t("色散沿折射方向分离色边。文字放在玻璃上层更清晰。"),"full");
           }
@@ -1081,13 +1344,53 @@ let scheduled;
 function scheduleRender(){
   scheduled??=requestAnimationFrame(render);
 }
+// Ticks use artboard pixels. Pan and zoom affect positions, never the labels.
+let rulerStamp="";
+function drawRulers(){
+  const show=$("ruler").checked&&!preview;
+  const axes=[$("rulerX"),$("rulerY")];
+  for(const axis of axes)axis.hidden=!show;
+  if(!show)return;
+  const span=[stage.clientWidth,stage.clientHeight];
+  const stamp=[zoom,...offset,screen.width,screen.height,...span,devicePixelRatio].join();
+  if(stamp===rulerStamp)return;
+  rulerStamp=stamp;
+  const target=58/zoom,scale=10**Math.floor(Math.log10(target));
+  const major=[1,2,5,10].find(f=>scale*f>=target)*scale,minor=major/5;
+  axes.forEach((node,i)=>{
+    const size=i?[21,span[1]]:[span[0],21];
+    node.width=size[0]*devicePixelRatio;node.height=size[1]*devicePixelRatio;
+    node.style.width=size[0]+"px";node.style.height=size[1]+"px";
+    const c=node.getContext("2d");
+    c.scale(devicePixelRatio,devicePixelRatio);
+    c.fillStyle="#fafbffff";c.fillRect(0,0,...size);
+    c.font="10px system-ui";
+    const origin=offset[i],end=i?screen.height:screen.width;
+    const first=Math.floor(-origin/zoom/minor);
+    for(let k=first;k*minor*zoom+origin<span[i];k++){
+      const value=k*minor,u=Math.round(value*zoom+origin);
+      if(u<21)continue;
+      const tick=k%5?4:8;
+      c.fillStyle=value>=0&&value<=end?"#575c77":"#a2a7b7";
+      if(i)c.fillRect(21-tick,u,tick,1);else c.fillRect(u,21-tick,1,tick);
+      if(k%5===0){
+        c.save();
+        if(i){c.translate(10,u-3);c.rotate(-Math.PI/2)}
+        else c.translate(u+3,11);
+        c.fillText(String(Math.round(value)),0,0);c.restore();
+      }
+    }
+    if(i){c.fillStyle="#6151ce";c.fillText("px",4,13)}
+  });
+}
 function render(){
   cancelAnimationFrame(scheduled);scheduled=null;
   syncVideos();
   delete canvas.dataset.engine;
-  draw(ctx,doc,screen,previewTime(),media,drag?.type==="move"||drag?.type==="resize");
+  draw(ctx,visibleBoard(),screen,previewTime(),media,drag?.type==="move"||drag?.type==="resize");
   $("engine").textContent=canvas.dataset.engine?t("增强折射 · ")+canvas.dataset.engine:"";
   guides.resetTransform();guides.clearRect(0,0,overlay.width,overlay.height);
+  drawRulers();
   if(preview)return;
   const [w,h]=dims(screen),unit=1/ratio(),c=guides;
   c.scale(screen.dpi/160,screen.dpi/160);
@@ -1115,11 +1418,11 @@ function render(){
   c.strokeStyle="#ff407a";c.lineWidth=unit;
   for(const [axis,v] of snapLines)axis==="x"?line(v,0,v,h):line(0,v,w,v);
 }
-function refreshUI(){layers();inspect();render()}
+function refreshUI(){boardTabs();layers();inspect();render()}
 function setTool(t){
   tool=t;
   for(const b of document.querySelectorAll("#tools button"))b.classList.toggle("active",b.id===tool);
-  stage.style.cursor=tool==="pan"||space?"grab":tool==="pen"?"crosshair":"default";
+  stage.style.cursor=tool==="pan"||space?"grab":tool==="pen"||tool==="brush"?"crosshair":"default";
 }
 for(const name of ["select","pen","pan"])on(name,()=>setTool(name));
 function payload(e){try{return JSON.parse(e.dataTransfer.getData("application/x-mods"))}catch{return null}}
@@ -1149,6 +1452,11 @@ stage.onpointerdown=e=>{
   if(space||e.button===1||tool==="pan"||!canDraw()){
     drag={type:"pan",x:e.clientX,y:e.clientY,offset};return;
   }
+  if(tool==="brush"){
+    const target=doc.layers.slice().reverse().find(l=>hit(l,x,y));
+    if(target){selection=[target.id];applyStyle([target]);if(!e.shiftKey)setTool("select")}
+    return;
+  }
   if(tool==="pen"){drag={type:"pen",points:[[x,y]]};return}
   if(items.length){
     const b=bounds(items);
@@ -1169,12 +1477,15 @@ stage.onpointerdown=e=>{
 };
 function snap(axis,len,delta,size){
   const {b}=drag;
+  if($("grid").checked){
+    const mark=Math.round((b[axis]+delta)/8)*8;
+    snapLines.push([axis,mark]);return mark-b[axis];
+  }
   const marks=[0,size/2,size];
   for(const l of doc.layers)if(!l.hidden&&!selection.includes(l.id))marks.push(l[axis],l[axis]+l[len]/2,l[axis]+l[len]);
   const pos=b[axis]+delta;
   let diff=5/ratio(),guide;
   for(const v of [pos,pos+b[len]/2,pos+b[len]]){
-    if($("grid").checked)marks.push(Math.round(v/8)*8);
     for(const mark of marks)if(Math.abs(mark-v)<Math.abs(diff)){diff=mark-v;guide=mark}
   }
   if(guide==null)return delta;
@@ -1201,6 +1512,10 @@ stage.onpointermove=e=>{
   if(d.type==="resize"){
     const b=d.b;
     let w=Math.max(1,b.w+(d.u?dx:-dx)),h=Math.max(1,b.h+(d.v?dy:-dy));
+    if($("grid").checked&&$("snap").checked&&!e.altKey){
+      const edge=(start,size,forward)=>Math.max(1,forward?Math.round((start+size)/8)*8-start:start-Math.round((start-size)/8)*8);
+      w=edge(b.x+(d.u?0:b.w),w,d.u);h=edge(b.y+(d.v?0:b.h),h,d.v);
+    }
     if(e.shiftKey)h=w*b.h/b.w;
     d.items.forEach((l,i)=>{
       const o=d.orig[i];
@@ -1234,10 +1549,15 @@ window.onkeydown=e=>{
     if(key==="z")e.shiftKey?travel(future,history):travel(history,future);
     else if(key==="y")travel(future,history);
     else if(key==="a"){selection=doc.layers.filter(l=>!l.hidden&&!l.locked).map(l=>l.id);refreshUI()}
+    else if(key==="x")cut();
+    else if(key==="["||key==="]")extreme(key==="]");
+    else if((e.altKey||e.shiftKey)&&key==="c")copyStyle();
+    else if((e.altKey||e.shiftKey)&&key==="v")applyStyle();
     else if(key==="c"||key==="d"){clipboard=structuredClone(selected());if(key==="d")paste()}
     else if(key==="v")paste();
     else return;
-  }else if(["v","p","h"].includes(key))setTool(({v:"select",p:"pen",h:"pan"})[key]);
+  }else if(key==="b")brush();
+  else if(["v","p","h"].includes(key))setTool(({v:"select",p:"pen",h:"pan"})[key]);
   else if(key==="delete"||key==="backspace")remove();
   else if(key==="["||key==="]")reorder(key==="]"?1:-1);
   else if(key.startsWith("arrow")){
@@ -1249,14 +1569,14 @@ window.onkeydown=e=>{
 };
 window.onkeyup=e=>{if(e.key===" "){space=false;setTool(tool)}};
 window.onblur=()=>{space=false;setTool(tool)};
-$("grid").onchange=$("time").oninput=render;
+$("ruler").onchange=$("grid").onchange=$("time").oninput=render;
 palette();tab(editable?"insert":"layers");assets();setTool(tool);fit();refreshUI();
 if(editable)updateSave();
 if(!("filter" in ctx))toast(t("此浏览器不支持画布高斯模糊，建议改用新版 Chrome 或 Edge 预览和导出。"));
 let last=0;
 function tick(now){
   const live=!$("time").value;
-  const active=live&&canvas.dataset.textMoving||doc.layers.some(l=>!l.hidden&&(l.kind==="video"||(live&&(l.kind==="analog"||l.format?.includes("SSS")))));
+  const active=live&&canvas.dataset.textMoving||visibleBoard().layers.some(l=>!l.hidden&&(l.kind==="video"||(live&&(l.kind==="analog"||l.format?.includes("SSS")))));
   if(!document.hidden&&!drag&&(active||live)&&now-last>(active?50:500)){render();last=now}
   requestAnimationFrame(tick);
 }

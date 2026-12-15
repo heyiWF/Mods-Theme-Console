@@ -471,6 +471,7 @@ def create_app(state, paths, secure=False):
             notes = db.execute("SELECT description FROM draft_notes WHERE number=?", (number,)).fetchone()
             description = read_json(design[0]).get("description","") if design else notes[0] if notes else ""
             return render_template("detail.html", description=description, product=product, theme=m, row=row, slots=slots, design=bool(design),
+                                   previews=bool(design and read_json(design[0]).get("previews")),
                                    previous=read_json(previous[0]) if previous else None)
 
     @app.get("/<product>/draft/<int:number>/image")

@@ -5,6 +5,7 @@ import unittest
 from PIL import Image
 from accounts import locked_users
 from console_app import connect
+import snapshots
 import test_console
 
 
@@ -50,6 +51,50 @@ class WorkshopTest(unittest.TestCase):
         self.post("/users",action="create",username="alice",role="developer",password="test password")
         self.login("alice")
         self.assertEqual(self.client.get(self.path).status_code,404)
+
+    def test_autosave_replay_and_compaction(self):
+        path = self.paths["clockmods"]
+        key = self.path.rsplit("/", 1)[-1]
+        self.assertEqual(self.save(1).json["stored"], "checkpoint")
+
+        def patch(rev, ops):
+            return self.post(self.path+"/save", title="钟表", rev=str(rev), patch=json.dumps(ops))
+
+        def move(x):
+            return [[["layers", 0, "x"], x]]
+
+        self.assertEqual(patch(2, move(42)).json["stored"], "delta")
+        self.assertEqual(patch(2, move(51)).status_code, 409)
+        self.assertEqual(patch(3, []).json["stored"], "metadata")
+        for invalid in ([["layers", -1]], [["layers", 0, "kind"], "typo"], [["layers", True]], [["__proto__"], 1]):
+            self.assertEqual(patch(4, move(63)+[invalid]).status_code, 400)
+        clone = self.post(self.path+"/copy").location
+        self.assertEqual(self.client.get(clone+"/thumbnail").json["doc"]["layers"][0]["x"], 42)
+        stored = [patch(r, move(r)).json["stored"] for r in range(4, 30)]
+        self.assertIn("checkpoint", stored)
+        self.assertIn("delta", stored)
+        self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"]["layers"][0]["x"], 29)
+        with connect(path, True) as db:
+            self.assertLessEqual(db.execute("SELECT count(*) FROM draft_delta WHERE project=?", (key,)).fetchone()[0],
+                                 snapshots.MAX_CHAIN)
+            db.execute("UPDATE draft_tip SET digest=zeroblob(32) WHERE project=?", (key,))
+            p = db.execute("SELECT * FROM projects WHERE id=?", (key,)).fetchone()
+            with self.assertRaisesRegex(ValueError, snapshots.DAMAGED):
+                snapshots.load(db, p)
+
+    def test_dual_layout_validation(self):
+        wide = dict(width=2400,height=1080,mode="fit",dpi=320,background="#000000",accent="#ffffff",
+                    layers=self.doc["layers"])
+        for fields in ({"width":400}, {"layers":[dict(self.doc["layers"][0], font="bogus")]},
+                       {"unexpected":True}):
+            self.assertEqual(self.save(1,landscape=dict(wide,**fields)).status_code,400)
+        self.assertEqual(self.save(1,landscape=wide).json["rev"],2)
+        response = self.post(self.path+"/save", title="双屏", rev="2",
+                             patch=json.dumps([[[ "landscape","layers",0,"format"], "HH:mm"]]))
+        self.assertEqual(response.json["rev"],3)
+        doc = self.client.get(self.path+"/thumbnail").json["doc"]
+        self.assertEqual(doc["landscape"]["layers"][0]["format"], "HH:mm")
+        self.assertEqual(doc["layers"][0]["format"], "HH:mm {宜}")
 
     def test_collaboration_and_conflicts(self):
         self.assertEqual(self.save(1).json["rev"],2)

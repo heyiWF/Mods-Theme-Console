@@ -35,3 +35,19 @@ CREATE TABLE IF NOT EXISTS design_releases (
     PRIMARY KEY(id,version),
     FOREIGN KEY(id,version) REFERENCES releases(id,version)
 );
+
+-- Bounded log per active draft. Immutable review and release documents stay standalone.
+CREATE TABLE IF NOT EXISTS draft_base (
+    project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    checkpoint BLOB NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS draft_delta (
+    project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    rev INTEGER NOT NULL,
+    patch BLOB NOT NULL,
+    PRIMARY KEY(project,rev)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS draft_tip (
+    project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    digest BLOB NOT NULL
+) WITHOUT ROWID;

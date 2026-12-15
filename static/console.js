@@ -1,3 +1,4 @@
+import "./icons.js";
 import {t} from "./i18n.js";
 import {confirmAction} from "./controls.js";
 document.querySelectorAll("form[data-confirm]").forEach(form => {

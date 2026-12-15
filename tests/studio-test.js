@@ -1,5 +1,5 @@
 (async()=>{
-  const {draw}=await import(new URL("./render.js",document.baseURI).href);
+  const {draw,layoutFor}=await import(new URL("./render.js",document.baseURI).href);
   const {starter}=await import(new URL("./templates.js",document.baseURI).href);
   const {pack,unpack}=await import(new URL("./pack.js",document.baseURI).href);
   const typography=await import(new URL("./typography.js",document.baseURI).href);
@@ -40,7 +40,16 @@
   doc.layers=doc.layers.filter(l=>["rect","ellipse","ring"].includes(l.kind));
   const bundle=await pack(doc,"clock",{},null);
   const saved=await unpack(bundle);
-  for(const patch of [{optics:3},{effect:"none",optics:2},{dispersion:101},{format:77},{kind:"unknown"}]){
+  const dual={...doc,landscape:{width:800,height:360,dpi:160,mode:"fit",background:"#4c739d",accent:"#ffdd99",layers:[]}};
+  const pair=(await unpack(await pack(dual,"clock",{},null))).doc;
+  const wideCanvas=document.createElement("canvas");wideCanvas.width=800;wideCanvas.height=360;
+  const wc=wideCanvas.getContext("2d");
+  draw(wc,pair,{width:800,height:360,dpi:160},new Date(),new Map());
+  if(wc.getImageData(0,0,1,1).data[0]!==76||layoutFor(pair,{width:300,height:600}).layers.length!==doc.layers.length)
+    throw Error("wrong artboard");
+  pair.landscape.layers=[{kind:"unknown"}];
+  if(await pack(pair,"clock",{},null).then(()=>true,()=>false))throw Error("invalid landscape");
+  for(const patch of [{refIndex:301},{specular:-1},{sharpness:0},{innerShade:101},{edgeCurve:301},{optics:3},{effect:"none",optics:2},{dispersion:101},{format:77},{kind:"unknown"}]){
     const invalid=structuredClone(doc);
     Object.assign(invalid.layers.find(l=>l.optics===2),patch);
     const rejected=await unpack(new Blob([JSON.stringify(invalid)])).then(()=>false,()=>true);
@@ -127,7 +136,7 @@
   }
   const metrics=[],result=lens();
   for(const options of [{},{kind:"ellipse"},{magnify:100,radius:0,light:29},{radius:63,magnify:135,depth:100},
-      {kind:"motif",motif:"Flower"},{kind:"motif",motif:"PixelTriangle"}]){
+      {kind:"motif",motif:"Flower",refIndex:212,specular:156,sharpness:9,innerShade:68,edgeCurve:63},{kind:"motif",motif:"PixelTriangle"}]){
     const [mean,issues]=compare(lens(options).ctx,lens(options,true).ctx);
     if(mean>1.1||issues>w*h*.05)throw Error("Shader difference "+mean+" "+issues);
     metrics.push([mean,issues]);
@@ -136,6 +145,9 @@
   if(color(result.ctx)<64||color(lens({dispersion:0}).ctx)>1)throw Error("chromatic separation");
   if(compare(lens({rim:0,dispersion:0,fresnel:0,magnify:100,bend:0}).ctx,src)[0]>.1)throw Error("neutral lens");
   if(compare(lens({fresnel:0}).ctx,lens({fresnel:100}).ctx)[0]<.1)throw Error("missing reflections");
+  for(const [key,value] of Object.entries({refIndex:100,specular:0,sharpness:42,innerShade:92,edgeCurve:208})){
+    if(compare(result.ctx,lens({[key]:value}).ctx)[0]<.06)throw Error("ineffective control "+key);
+  }
   const report=[result.engine,metrics];
   window.studioResult=["PASS",report,values];
 })().catch(e=>window.studioResult="FAIL "+String(e))

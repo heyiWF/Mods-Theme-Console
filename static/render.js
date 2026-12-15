@@ -157,7 +157,15 @@ export function frame(doc,screen){
   return {x:(w-dw*factor)/2,y:(h-dh*factor)/2,w:dw*factor,h:dh*factor};
 }
 
+export function layoutFor(doc,screen){
+  if(!doc.landscape||screen.width<=screen.height)return doc;
+  return {...doc,...doc.landscape};
+}
+export function allLayers(doc){
+  return doc.landscape?doc.layers.concat(doc.landscape.layers):doc.layers;
+}
 export function draw(c,doc,screen,now,media,interactive=false) {
+  doc=layoutFor(doc,screen);
   c.save();
   try {
     delete c.canvas.dataset.textMoving;

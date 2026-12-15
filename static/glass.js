@@ -1,7 +1,7 @@
 import {refractV2} from "./optics.js";
 import {contour} from "./contour.js";
 
-export const advancedDefaults={optics:2,dispersion:20,fresnel:40,depth:30,magnify:100};
+export const advancedDefaults={optics:2,dispersion:20,fresnel:40,depth:30,magnify:100,refIndex:150,specular:85,sharpness:4,innerShade:12,edgeCurve:100};
 export const finishes=[
   ["清透", {backdrop:1,vibrancy:114,bend:17,thickness:21,dispersion:18,fresnel:44,depth:30,magnify:100,rim:72}],
   ["棱镜", {backdrop:0,vibrancy:137,bend:29,thickness:25,dispersion:84,fresnel:55,depth:50,magnify:103,rim:82}],

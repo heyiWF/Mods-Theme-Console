@@ -1,0 +1,7 @@
+Material Symbols Outlined
+Copyright Google LLC. Apache License, Version 2.0 (see GLASS-APACHE.txt).
+https://github.com/google/material-design-icons
+https://developers.google.com/fonts/docs/material_symbols
+Source SVGs from https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/
+The default 24px paths (filled arrow_selector_tool) are stored as a local JS path table.
+Color and size are set by the console stylesheet. No external font request is required.

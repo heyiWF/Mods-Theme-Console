@@ -1,4 +1,4 @@
-import {draw} from "./render.js";
+import {draw,layoutFor,allLayers} from "./render.js";
 import {catalog,starter} from "./templates.js";
 import {unpack} from "./pack.js";
 
@@ -20,18 +20,20 @@ function resize(){
   const box=canvas.parentElement;
   const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight);
   // The controls reduce the available preview area, not the device aspect ratio.
+  const original=layoutFor(doc,{width:w,height:h});
   const source=installed?{width:Math.round(w*devicePixelRatio),height:Math.round(h*devicePixelRatio),dpi:160*devicePixelRatio}:device?{
     width:Math.round((window.screen.width||w)*devicePixelRatio),
     height:Math.round((window.screen.height||h)*devicePixelRatio),
     dpi:160*devicePixelRatio
-  }:doc;
+  }:original;
   const scale=Math.min(1,Math.sqrt(4200000/(source.width*source.height)),4096/Math.max(source.width,source.height));
   canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
   screen={width:canvas.width,height:canvas.height,dpi:source.dpi*scale};
   const fit=Math.min(w/canvas.width,h/canvas.height);
   canvas.style.width=canvas.width*fit+"px";canvas.style.height=canvas.height*fit+"px";
   $("layout").textContent=device?t("原画板","Artboard"):t("设备比例","Device");
-  paint();
+  canvas.dataset.orientation=doc.landscape&&screen.width>screen.height?"landscape":"primary";
+  sync();paint();
 }
 function paint(){
   delete canvas.dataset.engine;
@@ -41,7 +43,7 @@ function paint(){
 }
 function sync(){
   for(const item of media.values())if(item instanceof HTMLVideoElement){
-    if(hold||document.hidden||!doc.layers.some(l=>!l.hidden&&media.get(l.asset)===item))item.pause();
+    if(hold||document.hidden||!layoutFor(doc,screen).layers.some(l=>!l.hidden&&media.get(l.asset)===item))item.pause();
     else item.play().catch(()=>{});
   }
 }
@@ -108,7 +110,7 @@ async function openDesign(blob){
         if(pixels>32000000)throw Error("媒体总像素超出预览限制");
       }
     }
-    if(installed?.startsWith("manual"))for(const l of next.layers){
+    if(installed?.startsWith("manual"))for(const l of allLayers(next)){
       l.font="StudioOverride";
       for(const run of l.runs||[])delete run.font;
     }
@@ -178,7 +180,7 @@ else pick();
 new ResizeObserver(()=>{if(doc)resize()}).observe(canvas.parentElement);
 function tick(now){
   if(doc&&!hold&&!busy&&!document.hidden){
-    const moving=canvas.dataset.textMoving||doc.layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS")));
+    const moving=canvas.dataset.textMoving||layoutFor(doc,screen).layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS")));
     if(now-stamp>(moving?50:500)){
       paint();stamp=now;
     }

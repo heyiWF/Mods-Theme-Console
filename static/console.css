@@ -140,3 +140,8 @@ pre,#json{font:12px/1.65 Consolas,monospace;white-space:pre-wrap;overflow-wrap:a
 .tile{height:195px;padding:9px;gap:5px;justify-items:center}.tile canvas{height:152px;max-width:100%;object-fit:contain;box-shadow:0 6px 14px #1b1e331f;border-radius:4px}.account div{min-width:0;overflow-wrap:anywhere}
 
 #chooser{padding:26px;border:none;border-radius:18px;width:min(900px,94vw);color:inherit}#chooser::backdrop{background:#14163080}#chooser .close{float:right;min-height:31px;padding:2px 10px}#chooser .shelf{margin:12px 0}
+
+.proofs{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.proofs figure{margin:0;max-width:55%;font-size:12px;text-align:center}.proofs img{border-radius:12px;max-width:100%;max-height:224px}
+.tile.dual-tile{grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;gap:8px}
+.dual-tile canvas{width:100%;height:auto;max-height:145px;box-shadow:none}
+.dual-tile small{grid-column:1/-1}

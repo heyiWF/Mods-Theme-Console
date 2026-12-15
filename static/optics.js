@@ -12,7 +12,8 @@ const fragment=`#version 300 es
 precision highp float;
 uniform sampler2D source;
 uniform vec2 size, light;
-uniform float radius, band, travel, split, shine, reflection, magnification, depth;
+uniform float radius, band, travel, split, reflection, magnification, depth;
+uniform float ior, highlight, sharpness, shadeAmount, profile;
 uniform bool oval, mapped;
 uniform highp sampler2D normals;
 out vec4 color;
@@ -48,9 +49,14 @@ void main() {
   }
   float t = clamp(1.0-inside/band,0.0,1.0);
   float cosine = sqrt(max(0.0,1.0-t*t));
-  float arc = 1.0-cosine;
+  float arc = pow(max(0.0,1.0-cosine),profile);
+  // Snell deflection relative to the original n=1.5 profile. At n=1
+  // there is no offset, while Fresnel and specular remain independent.
+  float glass = sqrt(max(0.0,ior*ior-t*t));
+  float deviation = (glass-cosine)/ior;
+  float reference = (sqrt(2.25-t*t)-cosine)/1.5;
   vec2 dir = n+depth*p/max(0.000001,length(p));
-  vec2 shift = dir/max(0.000001,length(dir))*travel*arc;
+  vec2 shift = dir/max(0.000001,length(dir))*travel*arc*(deviation/reference);
   vec2 uv = (base-shift)/size;
   vec3 rgb = texture(source,uv).rgb;
   if (split > 0.0) {
@@ -59,10 +65,10 @@ void main() {
     rgb.b = texture(source,uv+fringe).b;
   }
   float angle = clamp(dot(n,light),-1.0,1.0);
-  float lobe = pow(abs(angle),4.0)*(angle>0.0?1.0:0.55);
-  float spec = shine*(0.7*lobe+0.08)*pow(t,7.0);
+  float lobe = pow(abs(angle),sharpness)*(angle>0.0?1.0:0.55);
+  float spec = highlight*(0.7*lobe+0.08)*pow(t,7.0);
   float fresnel = reflection*(0.04*t*t+0.96*pow(arc,5.0));
-  float shade = 1.0-0.14*shine*(1.0-angle)*arc*cosine;
+  float shade = max(0.0,1.0-shadeAmount*(1.0-angle)*arc*cosine);
   color = vec4(mix(rgb*shade,vec3(1.0),clamp(spec+fresnel,0.0,1.0)),1.0);
 }`;
 
@@ -74,9 +80,12 @@ function parameters(l,w,h,scale){
     radius:Math.min(limit,Math.max(0,l.radius||0)*w/l.w),
     band:Math.min(limit,Math.max(1,(l.thickness??12)*scale)),
     travel:Math.min((l.bend??14)*scale,limit*.72),
-    split:(l.dispersion??20)*.002,shine:(l.rim??85)/100,
+    split:(l.dispersion??20)*.002,
     reflection:(l.fresnel??40)/100,magnification:(l.magnify??100)/100,
-    depth:(l.depth??30)/100
+    depth:(l.depth??30)/100,
+    ior:(l.refIndex??150)/100,profile:(l.edgeCurve??100)/100,
+    highlight:(l.specular??l.rim??85)/100,sharpness:l.sharpness??4,
+    shadeAmount:(l.innerShade??(l.rim??85)*.14)/100
   };
 }
 
@@ -194,13 +203,15 @@ function cpu(ctx,w,h,p){
         if(p.magnification!==1)for(let i=0;i<3;i++)out[k+i]=read(bx,by,i);
         continue;
       }
-      const t=Math.min(1,1-inside/p.band),cosine=Math.sqrt(Math.max(0,1-t*t)),arc=1-cosine;
+      const t=Math.min(1,1-inside/p.band),cosine=Math.sqrt(Math.max(0,1-t*t)),arc=(1-cosine)**p.profile;
+      const deviation=(Math.sqrt(Math.max(0,p.ior*p.ior-t*t))-cosine)/p.ior;
+      const reference=(Math.sqrt(2.25-t*t)-cosine)/1.5;
       const radial=p.depth/Math.max(1e-6,Math.hypot(px,py));
-      const dx=nx+radial*px,dy=ny+radial*py,move=p.travel*arc/Math.max(1e-6,Math.hypot(dx,dy));
+      const dx=nx+radial*px,dy=ny+radial*py,move=p.travel*arc*(deviation/reference)/Math.max(1e-6,Math.hypot(dx,dy));
       const angle=Math.min(1,Math.max(-1,nx*p.light[0]+ny*p.light[1]));
-      const lobe=angle**4*(angle>0?1:.55);
-      const glare=Math.min(1,p.shine*(.7*lobe+.08)*t**7+p.reflection*(.04*t*t+.96*arc**5));
-      const fade=(1-glare)*(1-.14*p.shine*(1-angle)*arc*cosine);
+      const lobe=Math.abs(angle)**p.sharpness*(angle>0?1:.55);
+      const glare=Math.min(1,p.highlight*(.7*lobe+.08)*t**7+p.reflection*(.04*t*t+.96*arc**5));
+      const fade=(1-glare)*Math.max(0,1-p.shadeAmount*(1-angle)*arc*cosine);
       for(let i=0;i<3;i++){
         const amount=move*(1+(1-i)*p.split);
         out[k+i]=read(bx-dx*amount,by-dy*amount,i)*fade+255*glare;

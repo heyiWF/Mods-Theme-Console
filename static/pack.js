@@ -1,6 +1,6 @@
 import {validText,fontRefs} from "./typography.js";
 import {validElement} from "./elements.js";
-import {names,supportsSurface} from "./render.js";
+import {names,supportsSurface,allLayers} from "./render.js";
 import {components} from "./material.js";
 
 // A preview has no executable entries. Header followed by assets in digest order.
@@ -10,6 +10,17 @@ const types=new Set(["image/png","image/jpeg","image/webp","font/ttf","font/otf"
 const inRange=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
 function expect(test){if(!test)throw Error("设计文件损坏或超出预览限制")}
 function checkDocument(doc){
+  const needed=checkBoard(doc);
+  if("landscape" in doc){
+    const wide=doc.landscape;
+    const fields=["width","height","dpi","mode","background","accent","layers"];
+    expect(wide&&doc.width<doc.height&&wide.width>wide.height);
+    expect(Object.keys(wide).length===fields.length&&fields.every(k=>Object.hasOwn(wide,k)));
+    for(const digest of checkBoard({...doc,...wide}))needed.add(digest);
+  }
+  return needed;
+}
+function checkBoard(doc){
   expect(doc && !("typography" in doc));
   expect(doc?.schema===1&&["fit","cover","stretch","adaptive"].includes(doc.mode));
   expect([doc.width,doc.height,doc.dpi].every(Number.isInteger)&&inRange(doc.dpi,72,960)
@@ -29,7 +40,7 @@ function checkDocument(doc){
     for(const key of ["fill","stroke","gradient","ink","onColor","accent"])if(key in l)expect(validColor(l[key]));
     if("asset" in l)expect(l.kind==="image"||l.kind==="video");
     if("optics" in l)expect(l.effect==="liquid"&&l.optics===2);
-    for(const key of ["depth","magnify","dispersion","fresnel"])if(key in l)expect(l.optics===2);
+    for(const key of ["depth","magnify","dispersion","fresnel","refIndex","specular","sharpness","innerShade","edgeCurve"])if(key in l)expect(l.optics===2);
     ids.add(l.id);
     expect(inRange(l.x,-16384,16384)&&inRange(l.y,-16384,16384)&&inRange(l.w,1,16384)&&inRange(l.h,1,16384));
     for(const [key,value] of Object.entries(l)){
@@ -46,6 +57,7 @@ function checkDocument(doc){
       }else expect(typeof value==="boolean"||inRange(value,-16384,16384)||typeof value==="string"&&value.length<=(key==="text"?2000:200));
     }
     for(const [key,lo,hi] of [["sides",3,64],["radius",0,16384],["blur",0,64],["size",0,1200],
+      ["refIndex",100,300],["specular",0,200],["sharpness",1,64],["innerShade",0,100],["edgeCurve",25,300],
       ["backdrop",0,64],["depth",0,100],["magnify",100,135],["fresnel",0,100],["dispersion",0,100],
       ["thickness",1,80],["bend",0,48],["tint",0,100],["vibrancy",0,240],["rim",0,100],["light",-180,180]]){
       if(key in l)expect(inRange(l[key],lo,hi));
@@ -131,7 +143,7 @@ export async function unpack(blob){
     assets.set(key,data);
   }
   expect(offset===blob.size);
-  for(const l of doc.layers){
+  for(const l of allLayers(doc)){
     if(l.asset)expect(assets.get(l.asset)?.type.startsWith(l.kind+"/"));
     for(const font of fontRefs(l))if(digest.test(font))expect(assets.get(font)?.type.startsWith("font/"));
   }

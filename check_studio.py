@@ -219,6 +219,10 @@ def main():
                 owner.select_option("#device",index=4)
                 assert owner.locator("#canvas").evaluate("c=>c.width===2048 && c.height===1536")
                 owner.select_option("#device",index=0)
+                owner.locator("#split").click()
+                expect(owner.locator("#landscape")).to_have_attribute("aria-pressed","true")
+                expect(owner.locator("#rotate")).to_be_hidden()
+                owner.locator("#portrait").click()
             if kind == "calendar":
                 # A tiny VP8 fixture cycles four solid colors, one frame every 200 ms.
                 owner.locator("#files").set_input_files(Path("tests/colors.webm"))
@@ -258,6 +262,7 @@ def main():
             ops.goto(BASE + "/")
             ops.locator("tr").filter(has_text=title).locator('a[href*="/draft/"]').first.click()
             review_url = ops.url
+            expect(ops.locator(".proofs img")).to_have_count(2)
             ops.locator('a[href*="/review/"]').click()
             ops.locator("#layers .layer").first.wait_for()
             assert not ops.locator("#submit").count()
@@ -274,6 +279,9 @@ def main():
             response = ops.request.get(f"{API[product]}/v1/designs/{m['id']}/1")
             assert response.ok
             doc = json.loads(response.body())
+            assert set(doc["previews"]) == {"portrait", "landscape"}
+            if kind == "clock":
+                assert doc["landscape"]["width"] > doc["landscape"]["height"]
             details = ops.request.get(f"{API[product]}/v2/catalog").json()
             meta = next(x["details"] for x in details["items"] if x["manifest"]["id"] == m["id"])
             assert meta["description"] == "简介 " + kind

@@ -23,12 +23,15 @@
 {% if config.canEdit %}<div class="font-actions"><button id="shop-font" class="secondary">{{tr("商店字体")}}</button><button id="local-font" class="secondary">{{tr("本机字体")}}</button></div><button id="upload" class="secondary">{{tr("＋ 上传素材")}}</button><input type="file" id="files" hidden multiple accept=".png,.jpg,.jpeg,.webp,.ttf,.otf,.mp4,.webm">
 <p>{{tr("可拖入图片、视频或字体。单个项目最多 80 MiB。仅提交画板引用的素材，请确认已获授权。")}}</p>{% endif %}<div id="assets"></div></div></aside>
 <main><div class="tools">
-<div id="tools">{% if config.canEdit %}<button id="select" title="{{tr("选择 V")}}">↖</button><button id="pen" title="{{tr("自由绘制 P")}}">✎</button>{% endif %}<button id="pan" title="{{tr("平移 H")}}">✥</button></div>
+<div id="tools">{% if config.canEdit %}<button id="select" title="{{tr("选择 V")}}">↖</button><button id="brush" title="{{tr('格式刷 B')}}"></button><button id="pen" title="{{tr("自由绘制 P")}}">✎</button>{% endif %}<button id="pan" title="{{tr("平移 H")}}">✥</button></div>
+<div id="artboards">{% if config.canEdit %}<button id="split" title="{{tr('为另一方向创建独立排版')}}">{{tr("＋ 双画板")}}</button>{% else %}<span id="split" hidden></span>{% endif %}
+<button id="portrait" hidden>{{tr("竖屏")}}</button><button id="landscape" hidden>{{tr("横屏")}}</button></div>
 <select id="device" aria-label="{{tr("设备预览")}}"></select><button id="rotate" title="{{tr("旋转屏幕")}}">⟳</button>
 <input type="datetime-local" step="1" min="1901-01-01T00:00" max="2099-12-31T23:59" id="time" aria-label="{{tr("模拟时间")}}"><button id="now">{{tr("实时")}}</button></div>
-<div id="stage"><div id="sheet"><div id="caption"></div><canvas id="canvas"></canvas><canvas id="overlay"></canvas></div></div>
+<div id="stage"><canvas id="rulerX" hidden></canvas><canvas id="rulerY" hidden></canvas><div id="sheet"><div id="caption"></div><canvas id="canvas"></canvas><canvas id="overlay"></canvas></div></div>
 <footer><label><input type="checkbox" id="snap" checked> {{tr("吸附")}}</label><label><input type="checkbox" id="grid"> {{tr("网格")}}</label>
-<span id="engine"></span><div class="flex"></div><button id="out">−</button><button id="zoom" title="{{tr("100% 像素")}}">100%</button><button id="in">＋</button><button id="fit">{{tr("适应")}}</button></footer>
+<label><input type="checkbox" id="ruler"> {{tr("标尺")}}</label>
+<span id="engine"></span><div class="flex"></div><button id="out" title="{{tr('缩小')}}">−</button><button id="zoom" title="{{tr("100% 像素")}}">100%</button><button id="in" title="{{tr('放大')}}">＋</button><button id="fit">{{tr("适应")}}</button></footer>
 </main>
 <aside id="right"><nav><button id="props">{{tr("设计")}}</button><button id="page">{{tr("画板")}}</button><button id="simulation">{{tr("设备")}}</button></nav><div id="inspector"></div></aside>
 <div id="toast" role="alert" hidden></div>
