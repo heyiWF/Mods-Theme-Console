@@ -1,5 +1,5 @@
 /* Native fields remain the form's source of truth, including validity and reset. */
-body .mods-anchor:is(input,select){position:absolute!important;opacity:0;pointer-events:none;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;border:none!important}
+body .mods-anchor:is(input,select){position:absolute!important;top:0!important;left:0!important;opacity:0;pointer-events:none;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;border:none!important}
 .mods-trigger,.mods-pop{--accent:#604ae3;--wash:#f2efff;--border:#e0e2ee;--ink:#282b40;box-sizing:border-box;font:500 13px/1.4 Inter,"Segoe UI","Microsoft YaHei",sans-serif}
 button.mods-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;color:var(--ink);border:1px solid var(--border);border-radius:9px;min-width:0;max-width:100%;min-height:39px;padding:8px 11px;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s}
 .mods-trigger>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -74,8 +74,13 @@ aside .language .mods-trigger{width:100%}
 @media(max-width:1120px){header:has(#back){gap:3px;padding-inline:6px;overflow-x:auto}#title{width:125px;min-width:90px}#state{min-width:54px}}
 @media(max-width:820px){aside .language{padding:0}.auth .language{top:10px;right:12px}.auth main{padding-top:52px}}
 
-.align-layer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:9px}
-.align-layer button{background:#f5f6fa;padding:5px;font-size:12px;border-radius:6px}
+.align-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.align-grid.full{grid-column:1/-1}
+#inspector .align-grid{margin-top:9px}
+.align-grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;min-height:38px;padding:5px 3px;font-size:11px;line-height:1.25;text-align:center;white-space:normal;background:#f5f6fa;color:#3a3f57;border-radius:6px}
+.align-grid button .symbol{width:17px;height:17px}
+.align-grid button:hover:not(:disabled),.align-grid button:focus-visible{background:#efedff;color:var(--brand)}
+.align-grid button:disabled{opacity:.4}
 .mods-confirm{margin:auto;width:min(432px,94vw);max-height:85dvh;border:0;border-radius:18px;background:white;padding:24px;color:#292c43;box-shadow:0 18px 72px #2320393a}
 .mods-confirm::backdrop{background:#12152d60;backdrop-filter:blur(4px)}
 .mods-confirm p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 22px;font:500 15px/1.6 Inter,"Segoe UI","Microsoft YaHei",sans-serif}
@@ -164,6 +169,11 @@ a .symbol{fill:currentColor;stroke:none}
 .layer-menu small{margin-left:auto;color:#6c748c;font-size:11px}
 .layer-menu .symbol{width:17px;height:17px}
 .layer-menu hr{border:0;border-bottom:1px solid #ececf5;margin:3px 5px}
+.layer-menu .align-grid{margin:2px 0}
+.layer-menu .align-grid button{display:flex;flex-direction:column;gap:3px;padding:5px 3px;font-size:11px;font-weight:500;line-height:1.25;text-align:center;white-space:normal;background:#f6f6fb;color:#343a52;border-radius:7px}
+.layer-menu .align-grid button:hover,.layer-menu .align-grid button:focus{background:#efecff;color:#533adc}
+.layer-menu .align-grid button:disabled{opacity:.4;background:#f6f6fb;color:#343a52}
+.layer-menu .menu-title{padding:4px 9px 2px;font-size:11px;font-weight:600;color:#6c748c}
 #modal:has(.field-help){width:min(770px,94vw);max-height:89dvh;overflow:auto}
 .field-help{display:grid;gap:12px;line-height:1.65}
 .field-help details{border:1px solid #e3e5f0;border-radius:12px;padding:12px 16px}

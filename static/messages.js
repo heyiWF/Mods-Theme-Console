@@ -1032,5 +1032,14 @@ export default {
  "吸附、网格与标尺": ["吸附、格線與尺規", "Snapping, grids and rulers"],
  "网格间距 8 dp。网格开启时吸附到格点，否则吸附到边缘或中心。按住 Alt 略过吸附。标尺显示画板像素，不随缩放改变单位。": ["格線間距 8 dp。開啟格線時吸附到格點，否則吸附邊緣或中心。按住 Alt 略過吸附。尺規顯示畫板像素，不隨縮放改變單位。", "Grid spacing is 8 dp. Snap to grid points with the grid on, or to edges and centers with it off. Hold Alt to bypass snapping. Rulers show artboard pixels at every zoom level."],
  "工具与快捷键": ["工具與快速鍵", "Tools and shortcuts"],
- "B 格式刷，Shift 连续套用，Esc 退出。Ctrl + X 剪切，Ctrl + Alt + C / V 复制或粘贴样式。右键可调整图层顺序。": ["B 格式刷，Shift 連續套用，Esc 離開。Ctrl + X 剪下，Ctrl + Alt + C / V 複製或貼上樣式。按右鍵調整圖層順序。", "B activates the format painter. Hold Shift to repeat and Esc to exit. Ctrl X cuts. Ctrl Alt C/V copies or pastes styles. Right-click to arrange layers."]
+ "B 格式刷，Shift 连续套用，Esc 退出。Ctrl + X 剪切，Ctrl + Alt + C / V 复制或粘贴样式。右键可调整图层顺序。": ["B 格式刷，Shift 連續套用，Esc 離開。Ctrl + X 剪下，Ctrl + Alt + C / V 複製或貼上樣式。按右鍵調整圖層順序。", "B activates the format painter. Hold Shift to repeat and Esc to exit. Ctrl X cuts. Ctrl Alt C/V copies or pastes styles. Right-click to arrange layers."],
+ "对齐与排列": ["對齊與排列", "Align & arrange"],
+ "顶对齐": ["頂對齊", "Align top"],
+ "底对齐": ["底對齊", "Align bottom"],
+ "水平居中": ["水平置中", "Center horizontally"],
+ "垂直居中": ["垂直置中", "Center vertically"],
+ "水平等距": ["水平等距", "Distribute horizontally"],
+ "垂直等距": ["垂直等距", "Distribute vertically"],
+ "至少选择 3 个图层": ["至少選取 3 個圖層", "Select at least 3 layers"],
+ "多选对齐到所选范围，等距排列至少需要 3 个未锁定图层。": ["多選對齊到所選範圍，等距排列至少需要 3 個未鎖定圖層。", "Multiple layers align to their selection bounds. Distribute needs at least 3 unlocked layers."]
 }

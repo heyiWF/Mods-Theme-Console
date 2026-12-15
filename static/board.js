@@ -288,7 +288,7 @@ if(!cfg.review)setInterval(async()=>{
     const data=await resp.json();
     if(saving||rev!==cfg.rev)return;
     if(data.rev!==rev||data.editable!==editable||data.state!==cfg.status){
-      if(current===saved&&!drag&&!$("modal").open&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)){location.reload();return}
+      if(current===saved&&!drag&&!layerDrag&&!$("modal").open&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)){location.reload();return}
       conflict=true;status(t("版本或权限已变化，点击处理"),true);
     }
   }catch{status(t("离线 · 点击重试"),true)}
@@ -717,6 +717,8 @@ on("shop-font",async()=>{
 });
 on("upload",()=>$("files").click());
 if($("files"))$("files").onchange=e=>{upload(Array.from(e.target.files));e.target.value=""};
+let layerDrag=null,layerDragged=false;
+const layerAnims=new WeakMap();
 function layers(){
   const box=$("layers");box.replaceChildren();
   if(canDraw()){
@@ -725,20 +727,116 @@ function layers(){
   }
   for(const l of doc.layers.slice().reverse()){
     const row=el("div",box,null,"layer"+(selection.includes(l.id)?" active":""));
-    const name=btn(row,l.name||t(names[l.kind]),e=>choose(l,e.shiftKey));
+    row.dataset.layer=l.id;
+    const name=btn(row,l.name||t(names[l.kind]),e=>{
+      if(layerDragged){layerDragged=false;e.preventDefault();return}
+      choose(l,e.shiftKey);
+    });
     if(canDraw()){
-      draggable(name,{layer:l.id});
-      row.ondragover=e=>e.preventDefault();
-      row.ondrop=e=>{
-        e.preventDefault();
-        const item=payload(e)?.layer,idx=doc.layers.findIndex(a=>a.id===item),dest=doc.layers.indexOf(l);
-        if(idx>=0&&!doc.layers[idx].locked){doc.layers.splice(dest,0,doc.layers.splice(idx,1)[0]);changed()}
-      };
+      name.onpointerdown=e=>startLayerPress(e,l,row);
       row.oncontextmenu=e=>openMenu(e,l);
       iconButton(btn(row,"",()=>{l.hidden=!l.hidden;changed()}),l.hidden?"visibility_off":"visibility",t(l.hidden?"显示":"隐藏"));
       iconButton(btn(row,"",()=>{l.locked=!l.locked;changed()}),l.locked?"lock":"lock_open",t(l.locked?"解锁":"锁定"));
     }
   }
+}
+function startLayerPress(e,l,row){
+  if(e.button!==0||e.pointerType==="touch"||l.locked||!canDraw()||layerDrag)return;
+  layerDragged=false;
+  layerDrag={id:l.id,row,pointerId:e.pointerId,x:e.clientX,y:e.clientY,lastY:e.clientY,started:false,ghost:null,raf:0};
+}
+window.addEventListener("pointermove",e=>{if(layerDrag&&e.pointerId===layerDrag.pointerId)moveLayerPress(e)});
+window.addEventListener("pointerup",e=>{if(layerDrag&&e.pointerId===layerDrag.pointerId)endLayerPress(e,true)});
+window.addEventListener("pointercancel",e=>{if(layerDrag&&e.pointerId===layerDrag.pointerId)endLayerPress(e,false)});
+function moveLayerPress(e){
+  const d=layerDrag;
+  if(!d||e.pointerId!==d.pointerId)return;
+  if(!d.started){
+    if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<4)return;
+    beginLayerDrag(d);
+  }
+  d.lastY=e.clientY;
+  d.ghost.style.transform="translateY("+(e.clientY-d.y)+"px)";
+  reorderLayerDrag(d);
+}
+function beginLayerDrag(d){
+  d.started=true;layerDragged=true;
+  const box=$("layers"),rect=d.row.getBoundingClientRect();
+  box.setPointerCapture?.(d.pointerId);
+  d.ghostTop=rect.top;
+  d.original=[...box.querySelectorAll(".layer")].map(row=>row.dataset.layer);
+  const ghost=d.row.cloneNode(true);
+  ghost.classList.remove("active","layer-placeholder");
+  ghost.classList.add("layer-ghost");
+  ghost.removeAttribute("data-layer");
+  ghost.setAttribute("aria-hidden","true");
+  ghost.inert=true;
+  Object.assign(ghost.style,{left:rect.left+"px",top:rect.top+"px",width:rect.width+"px",height:rect.height+"px"});
+  document.body.append(ghost);
+  d.ghost=ghost;
+  d.row.classList.add("layer-placeholder");
+  document.body.classList.add("layer-dragging");
+  const tick=()=>{
+    if(layerDrag!==d||!d.started)return;
+    const aside=$("left"),r=aside.getBoundingClientRect(),y=d.lastY;
+    let delta=0;
+    if(y<r.top+48)delta=Math.max(-14,Math.round((y-r.top-48)/3));
+    else if(y>r.bottom-48)delta=Math.min(14,Math.round((y-r.bottom+48)/3));
+    if(delta){aside.scrollTop+=delta;reorderLayerDrag(d)}
+    d.raf=requestAnimationFrame(tick);
+  };
+  d.raf=requestAnimationFrame(tick);
+}
+function reorderLayerDrag(d){
+  const box=$("layers"),placeholder=d.row,rows=[...box.querySelectorAll(".layer")];
+  if(rows.length<2)return;
+  const top=box.getBoundingClientRect().top;
+  let before=null;
+  for(const row of rows){
+    if(row===placeholder)continue;
+    if(d.lastY<top+row.offsetTop+row.offsetHeight/2){before=row;break}
+  }
+  if(before?placeholder.nextElementSibling===before:!placeholder.nextElementSibling)return;
+  const others=rows.filter(row=>row!==placeholder);
+  const first=new Map(others.map(row=>[row,row.getBoundingClientRect().top]));
+  for(const row of others){const anim=layerAnims.get(row);if(anim){anim.cancel();layerAnims.delete(row)}}
+  if(before)box.insertBefore(placeholder,before);else box.append(placeholder);
+  for(const row of others){
+    const delta=first.get(row)-row.getBoundingClientRect().top;
+    if(Math.abs(delta)<.5)continue;
+    const anim=row.animate([{transform:"translateY("+delta+"px)"},{transform:"none"}],{duration:170,easing:"cubic-bezier(.2,.7,.2,1)"});
+    layerAnims.set(row,anim);
+    anim.onfinish=()=>{if(layerAnims.get(row)===anim)layerAnims.delete(row)};
+  }
+}
+function endLayerPress(e,commit){
+  const d=layerDrag;
+  if(!d||(e&&e.pointerId!==undefined&&e.pointerId!==d.pointerId))return;
+  layerDrag=null;
+  const box=$("layers");
+  if(box.hasPointerCapture?.(d.pointerId))box.releasePointerCapture(d.pointerId);
+  if(!d.started)return;
+  cancelAnimationFrame(d.raf);
+  document.body.classList.remove("layer-dragging");
+  d.row.classList.remove("layer-placeholder");
+  const ghost=d.ghost;
+  if(commit){
+    const target=d.row.getBoundingClientRect();
+    const map=new Map(doc.layers.map(l=>[l.id,l]));
+    const order=[...$("layers").querySelectorAll(".layer")].map(row=>row.dataset.layer).reverse();
+    const next=order.map(id=>map.get(id)).filter(Boolean);
+    if(next.length===doc.layers.length)doc.layers=next;
+    changed();
+    ghost.style.transform="translateY("+(target.top-d.ghostTop)+"px)";
+  }else{
+    const rows=[...box.querySelectorAll(".layer")],map=new Map(rows.map(row=>[row.dataset.layer,row]));
+    for(const row of rows){const anim=layerAnims.get(row);if(anim){anim.cancel();layerAnims.delete(row)}}
+    for(const id of d.original){const row=map.get(id);if(row)box.append(row)}
+    ghost.style.transform="translateY("+(d.row.getBoundingClientRect().top-d.ghostTop)+"px)";
+  }
+  ghost.style.transition="transform .16s cubic-bezier(.2,.7,.2,1),opacity .12s .06s";
+  ghost.style.opacity="0";
+  setTimeout(()=>ghost.remove(),190);
 }
 function choose(l,multi=false){
   selection=multi?(selection.includes(l.id)?selection.filter(i=>i!==l.id):[...selection,l.id]):[l.id];
@@ -752,6 +850,57 @@ function reorder(step){
     if(doc.layers[j]&&!items.includes(doc.layers[j]))[doc.layers[j],doc.layers[i]]=[l,doc.layers[j]];
   }
   changed();
+}
+const alignChoices=[
+  ["left","align_horizontal_left","左对齐"],
+  ["hcenter","align_horizontal_center","水平居中"],
+  ["right","align_horizontal_right","右对齐"],
+  ["top","align_vertical_top","顶对齐"],
+  ["vcenter","align_vertical_center","垂直居中"],
+  ["bottom","align_vertical_bottom","底对齐"]
+];
+const arrangeChoices=[
+  ["x","horizontal_distribute","水平等距"],
+  ["y","vertical_distribute","垂直等距"]
+];
+function alignSelection(kind){
+  if(!canDraw())return;
+  const list=unlocked();if(!list.length)return;
+  const [w,h]=dims(doc);
+  const group=list.length===1?{x:0,y:0,w,h}:bounds(list);
+  const horizontal=["left","hcenter","right"].includes(kind);
+  const axis=horizontal?"x":"y",len=horizontal?"w":"h";
+  const ratio=kind==="left"||kind==="top"?0:kind==="right"||kind==="bottom"?1:.5;
+  for(const obj of list)obj[axis]=group[axis]+(group[len]-obj[len])*ratio;
+  changed();
+}
+function distribute(axis){
+  if(!canDraw())return;
+  const list=unlocked();
+  if(list.length<3)return toast(t("至少选择 3 个图层"));
+  const pos=axis==="x"?"x":"y",len=axis==="x"?"w":"h";
+  const sorted=[...list].sort((a,b)=>(a[pos]+a[len]/2)-(b[pos]+b[len]/2));
+  const first=sorted[0],last=sorted.at(-1);
+  const gap=((last[pos]+last[len])-first[pos]-sorted.reduce((sum,l)=>sum+l[len],0))/(sorted.length-1);
+  let cursor=first[pos];
+  for(const l of sorted){l[pos]=rounded(cursor);cursor+=l[len]+gap}
+  changed();
+}
+function alignControls(parent,run,multi,inMenu=false){
+  const grid=el("div",parent,null,"align-grid full");
+  const add=(attr,values,disabled=false)=>{
+    for(const [key,icon,label] of values){
+      const b=btn(grid,"",()=>run(()=>attr==="align"?alignSelection(key):distribute(key)),"",t(label));
+      b.dataset[attr]=key;
+      b.setAttribute("aria-label",t(label));
+      if(inMenu)b.setAttribute("role","menuitem");
+      if(disabled){b.disabled=true;b.title=t("至少选择 3 个图层")}
+      b.append(symbol(icon),el("span",b,t(label)));
+    }
+  };
+  add("align",alignChoices);
+  if(multi)add("arrange",arrangeChoices,unlocked().length<3);
+  return grid;
 }
 function remove(){
   if(!canDraw())return;
@@ -821,6 +970,12 @@ function openMenu(e,layer){
     action("content_cut","剪切",cut,"Ctrl X",!!unlocked().length);
   }
   action("content_paste","粘贴",paste,"Ctrl V",!!clipboard.length);
+  if(layer&&selected().length>1){
+    el("hr",menu);
+    const title=el("div",menu,t("对齐与排列"),"menu-title");
+    title.setAttribute("aria-hidden","true");
+    alignControls(menu,fn=>{closeMenu();fn()},true,true);
+  }
   if(layer){
     el("hr",menu);
     action("format_paint","格式刷",brush,"B");
@@ -1162,17 +1317,9 @@ function inspect(){
     prop("rotation",t("旋转 °"),"number",0,-360,360);prop("opacity",t("不透明度"),"number",1,0,1).step=.05;
     prop("flipX",t("水平翻转"),"checkbox");prop("flipY",t("垂直翻转"),"checkbox");
     if(canDraw()){
-      const row=el("div",sec,null,"align-layer");
-      for(const [idx,s] of [t("左"),t("中"),t("右"),t("上"),t("中"),t("下")].entries()){
-        btn(row,s,()=>{
-          const list=unlocked(), [w,h]=dims(doc);
-          if(!list.length)return;
-          const group=list.length===1?{x:0,y:0,w,h}:bounds(list);
-          const [axis,len]=idx<3?["x","w"]:["y","h"];
-          for(const obj of list)obj[axis]=group[axis]+(group[len]-obj[len])*(idx%3)/2;
-          changed();
-        },"",idx<3?t("水平对齐"):t("垂直对齐"));
-      }
+      section(items.length>1?t("对齐与排列"):t("对齐"));
+      alignControls(box,run=>run(),items.length>1);
+      if(items.length>1)el("small",box,t("多选对齐到所选范围，等距排列至少需要 3 个未锁定图层。"),"full");
     }
     if(["text","field","month","week","analog","progress"].includes(k)){
       section(t("文字与字段"));
@@ -1581,6 +1728,10 @@ stage.onpointercancel=stage.onpointerup=()=>{
   if(d.type!=="pan")changed();
 };
 window.onkeydown=e=>{
+  if(layerDrag){
+    if(e.key==="Escape"){e.preventDefault();endLayerPress(null,false)}
+    return;
+  }
   if($("modal").open||e.target.closest?.(".mods-trigger,.mods-pop,.mods-confirm"))return;
   const key=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey;
   if(ctrl&&key==="s"){e.preventDefault();save();return}
@@ -1612,7 +1763,7 @@ window.onkeydown=e=>{
   e.preventDefault();
 };
 window.onkeyup=e=>{if(e.key===" "){space=false;setTool(tool)}};
-window.onblur=()=>{space=false;setTool(tool)};
+window.onblur=()=>{space=false;setTool(tool);if(layerDrag)endLayerPress(null,false)};
 $("ruler").onchange=$("grid").onchange=$("time").oninput=render;
 palette();tab(editable?"insert":"layers");assets();setTool(tool);fit();refreshUI();
 if(editable)updateSave();
