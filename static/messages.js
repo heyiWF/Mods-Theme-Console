@@ -920,6 +920,7 @@ export default {
  "饱和度与明度": ["飽和度與明度", "Saturation and brightness"],
  "明度": ["明度", "Brightness"],
  "输入十六进制颜色": ["輸入十六進制色彩", "Enter a hex color"],
+ "正在准备预览图…": ["正在準備預覽圖…", "Preparing previews…"],
  "无匹配项": ["無匹配項", "No matches"],
  "选择日期和时间": ["選擇日期和時間", "Choose date and time"],
  "上个月": ["上個月", "Previous month"],

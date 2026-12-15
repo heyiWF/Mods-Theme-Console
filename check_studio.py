@@ -254,6 +254,13 @@ def main():
                                                        buffer=bytes(damaged)))
                 expect(preview.locator("#info")).to_contain_text(re.compile("摘要|Cannot open"))
                 preview.close()
+            if kind == "calendar":
+                # Reopen in portrait with a paused video on the other board.
+                owner.locator("#split").click()
+                owner.locator("#save").click()
+                owner.locator("#state").filter(has_text="已保存").wait_for()
+                owner.reload(wait_until="domcontentloaded")
+                expect(owner.locator("#portrait")).to_have_attribute("aria-pressed","true")
             owner.screenshot(path="test-results/studio-"+kind+".png")
             owner.locator("#submit").click()
             owner.locator("#content textarea").fill("简介 " + kind)

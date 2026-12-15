@@ -96,6 +96,43 @@ async function removeAlternate(){
   if(!canDraw()||!alternate||!await confirmAction(t("保留当前画板并删除另一方向的排版？可撤销。")))return;
   alternate=null;changed();fit();
 }
+// A landscape-only video may still be paused at HAVE_METADATA after reopening
+// in portrait. Decode its first frame without playing it behind the editor.
+async function prepareArtwork(layers){
+  const used=new Set();
+  for(const l of layers)if(!l.hidden){
+    if(l.asset)used.add(l.asset);
+    for(const ref of fontRefs(l))if(media.has(ref))used.add(ref);
+  }
+  const failed=t("部分素材无法解码，请替换后提交");
+  let timeout;
+  try{
+    const ready=Array.from(used,async key=>{
+      const obj=media.get(key);
+      if(obj instanceof FontFace)return obj.load();
+      if(obj instanceof HTMLImageElement)return obj.decode();
+      if(!(obj instanceof HTMLVideoElement)||obj.error)throw Error(failed);
+      if(obj.readyState>=2)return;
+      obj.preload="auto";
+      await new Promise((resolve,reject)=>{
+        function finish(){
+          clearTimeout(timer);
+          obj.removeEventListener("loadeddata",finish);
+          obj.removeEventListener("error",finish);
+          if(obj.readyState>=2)resolve();
+          else reject(Error(failed));
+        }
+        const timer=setTimeout(finish,20000);
+        obj.addEventListener("loadeddata",finish);
+        obj.addEventListener("error",finish);
+      });
+    });
+    await Promise.race([Promise.all(ready),new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(Error(failed)),20000);
+    })]);
+  }catch{throw Error(failed)}
+  finally{clearTimeout(timeout)}
+}
 async function thumbnails(){
   const result={},now=previewTime();
   await document.fonts.ready;
@@ -108,7 +145,10 @@ async function thumbnails(){
     c.height=Math.max(1,Math.round((wide?Math.min:Math.max)(board.width,board.height)*scale));
     if(alternate&&c.width===c.height){if(wide)c.height--;else c.width--}
     draw(c.getContext("2d"),project(),{width:c.width,height:c.height,dpi:board.dpi*scale},now,media);
-    result[name]=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.9));
+    for(const quality of [.9,.8,.65,.48]){
+      result[name]=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",quality));
+      if(result[name]&&result[name].size<=150000)break;
+    }
     if(!result[name]||result[name].size>150000)throw Error(t("预览图无效"));
   }
   return result;
@@ -289,9 +329,12 @@ on("submit",()=>{
       if(summary.value!==(doc.description||"")){doc.description=summary.value;changed(false)}
       if(!await save())throw Error($("state").textContent);
       const content=[...doc.layers,...(alternate?.layers||[])];
-      if(content.some(l=>l.kind==="video"&&!l.hidden&&media.get(l.asset)?.readyState<2))throw Error(t("请等待视频解码完成或替换无法播放的素材"));
+      message.textContent=t("正在准备预览图…");
+      await prepareArtwork(content);
+      if(!$("modal").open||!send.isConnected)return;
       if(failures.size&&content.some(l=>failures.has(l.asset)||fontRefs(l).some(f=>failures.has(f))))throw Error(t("部分素材无法解码，请替换后提交"));
       const {missing}=await request("font-check",{rev:cfg.rev});
+      if(!$("modal").open||!send.isConnected)return;
       if(missing.length){
         const names=missing.map(f=>"• "+f.name+" ("+f.digest.slice(0,8)+")").join("\n");
         if(!await confirmAction(t("以下推荐字体尚未在本产品的云端字体商店上架：\n")+names+
@@ -300,6 +343,7 @@ on("submit",()=>{
         }
       }
       const rev=cfg.rev,pictures=await thumbnails();
+      if(!$("modal").open||!send.isConnected)return;
       await request("submit",{rev,...pictures,confirmedFonts:missing.map(f=>f.digest).join(",")});location.assign("/studio?tab=pending");
     }catch(e){message.textContent=e.message;send.disabled=false}
   },"primary");
