@@ -9,7 +9,7 @@ button.mods-trigger:disabled{opacity:.6;cursor:default}
 label .mods-trigger{width:100%;margin-top:6px}
 .language{display:block;flex:none;margin:0;padding:0;min-width:0}
 .language .mods-trigger{width:auto;margin:0;min-height:32px}
-.auth .language{position:absolute;top:20px;right:24px}
+.auth .preferences{position:absolute;top:20px;right:24px}
 aside .language{padding:12px 0}
 aside .language .mods-trigger{width:100%}
 :is(aside,header) .language .mods-trigger{background:#ffffff0c;color:#eeeefd;border-color:#ffffff29;font-size:12px}
@@ -71,8 +71,8 @@ aside .language .mods-trigger{width:100%}
 .stop-row .mods-chip{width:100%}
 .blocks button>span,.surface-picker button,.pair button:not(.mods-trigger){white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 :lang(en) .blocks button>span{font-size:10px;max-width:100%;padding:0 2px}
-@media(max-width:1120px){header:has(#back){gap:3px;padding-inline:6px;overflow-x:auto}#title{width:125px;min-width:90px}#state{min-width:54px}}
-@media(max-width:820px){aside .language{padding:0}.auth .language{top:10px;right:12px}.auth main{padding-top:52px}}
+@media(max-width:1120px){header:has(#back){gap:3px;padding-inline:6px;overflow-x:auto}header #title{width:125px;min-width:90px}#state{min-width:54px}}
+@media(max-width:820px){aside .language{padding:0}.auth .preferences{top:10px;right:12px}.auth main{padding-top:52px}}
 
 .align-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .align-grid.full{grid-column:1/-1}
@@ -98,7 +98,7 @@ input[type=number]{appearance:textfield}
 input[type=number]::-webkit-inner-spin-button{appearance:none}
 @media(forced-colors:active){input[type=checkbox]{appearance:auto}}
 @media(max-width:820px){
-  aside:has(.account) .language{margin-left:auto}
+  aside:has(.account) .preferences{margin-left:auto}
   aside:has(.account) nav{order:1;width:100%;min-width:0;flex-wrap:wrap}
   aside:has(.account) nav a{font-size:13px;padding:6px 8px;white-space:nowrap}
   aside:has(.account) .account{order:2}

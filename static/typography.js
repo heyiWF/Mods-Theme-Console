@@ -154,7 +154,7 @@ function style(l,r,rule){
   const size=(r?.size||l.size||18)*l.sy*(rule.scale||1);
   return {size,ink:r?.fill,font:((r?.italic??l.italic)?"italic ":"")+(r?.weight||l.weight||400)+" "+size+"px "+family+", sans-serif"};
 }
-function layout(c,l,parts,rule,overflow){
+function layout(c,l,parts,rule,overflow,measure=false){
   const width=l.w,wrap=overflow==="wrap",trim=overflow==="ellipsis",rows=[];
   const base=style(l,null,rule);
   let row,offset=0;
@@ -207,7 +207,7 @@ function layout(c,l,parts,rule,overflow){
   }
   const total=()=>rows.at(-1).y+rows.at(-1).size/2;
   let truncated=false;
-  if(wrap)while(rows.length>1&&total()>l.h){rows.pop();truncated=true}
+  if(wrap&&!measure)while(rows.length>1&&total()>l.h){rows.pop();truncated=true}
   for(const r of rows)if((trim&&r.width>width)||(truncated&&r===rows.at(-1))){
     row=r;
     let face=r.spans.at(-1)?.face||base;
@@ -225,7 +225,7 @@ function layout(c,l,parts,rule,overflow){
     }
     place("…",face);
   }
-  const top=(l.h-total())/2;
+  const top=((measure?0:l.h)-total())/2;
   for(const r of rows){
     r.y+=top;
     for(const [i,span] of r.spans.entries())if(span.colon){
@@ -234,6 +234,31 @@ function layout(c,l,parts,rule,overflow){
     }
   }
   return rows;
+}
+
+// Use the renderer's token expansion, fonts, kerning and colon baselines.
+// Include overhanging ink, and measure all rows before truncation or scaling.
+export function textBounds(c,layer,fields,width=Infinity){
+  const l={...layer,sx:1,sy:1,w:width};
+  const wrap=l.overflow==="wrap"||(!l.overflow||l.overflow==="auto")&&l.wrap;
+  c.save();
+  try{
+    c.textAlign="left";c.textBaseline="alphabetic";c.letterSpacing=(l.spacing||0)+"px";
+    const rows=layout(c,l,styledParts(l,fields),{},wrap?"wrap":"shrink",true);
+    let w=1,h=1;
+    const stroke=(l.strokeWidth||0)/2;
+    for(const row of rows){
+      w=Math.max(w,row.width);h=Math.max(h,2*Math.abs(row.y)+row.size);
+      for(const span of row.spans){
+        c.font=span.face.font;
+        const m=c.measureText(span.text),x=span.x-row.width/2,y=row.y+row.size*.35+span.lift;
+        w=Math.max(w,2*(stroke+Math.max(m.actualBoundingBoxLeft-x,x+m.actualBoundingBoxRight)));
+        h=Math.max(h,2*(stroke+Math.max(m.actualBoundingBoxAscent-y,y+m.actualBoundingBoxDescent)));
+      }
+    }
+    const bound=v=>Math.min(16384,Math.ceil(v*100)/100);
+    return {w:bound(w),h:bound(h)};
+  }finally{c.restore()}
 }
 
 export function paintText(c,layer,l,fields,now,rule={}){

@@ -17,7 +17,7 @@ KINDS = {"clock": "时钟", "calendar": "日历", "pro": "日历 Pro"}
 STATUS = {"draft": "草稿", "shared": "已共享", "pending": "已提交", "adopted": "已采纳", "rejected": "已驳回"}
 SHAPES = set("rect ellipse line polygon star triangle heart diamond arrow arc ring cross tag bubble wave path".split())
 SURFACE_SHAPES = (SHAPES - {"line", "arc", "ring", "path"}) | {"motif"}
-ELEMENTS = SHAPES | set("text field analog month week image video progress motif material".split())
+ELEMENTS = SHAPES | set("status text field analog month week image video progress motif material".split())
 MEDIA_LIMIT = 80 * 1024 * 1024
 LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY

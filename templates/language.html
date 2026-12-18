@@ -1,3 +1,10 @@
+<div class="preferences">
+<button id="appearance" type="button" aria-pressed="{{'true' if request.cookies.get('mods_theme')=='dark' else 'false'}}" title="{{tr('深色模式')}}" aria-label="{{tr('深色模式')}}">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path class="moon" d="M20.3 14.8A9 9 0 0 1 9.2 3.7a8.8 8.8 0 1 0 11.1 11.1Z"/>
+    <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+  </svg>
+</button>
 <label class="language">
   <select data-language aria-label="{{tr('界面语言')}}">
   {% for code, name in [('zh-CN','简体中文'),('zh-TW','繁體中文'),('en-US','English')] %}
@@ -5,3 +12,4 @@
   {% endfor %}
   </select>
 </label>
+</div>

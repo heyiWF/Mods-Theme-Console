@@ -1,4 +1,8 @@
 export default {
+ "status": {
+  "indicator": ["状态类型", {"network":"网络状态","battery":"电池电量"}, "network"],
+  "iconSet": ["图标风格", {"material":"Material","android":"Material Android","lucide":"Lucide"}, "material"]
+ },
  "analog": {
   "face": [
    "盘面",

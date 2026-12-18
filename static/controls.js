@@ -352,6 +352,15 @@ let pending=false;
 for(const type of ["change","reset","input","click","selectionchange","keyup"])document.addEventListener(type,()=>{
   if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;sync()})}
 },true);
+const appearance=document.getElementById("appearance");
+if(appearance)appearance.onclick=()=>{
+  const root=document.documentElement;
+  const dark=root.dataset.theme!=="dark";
+  root.dataset.theme=dark?"dark":"light";
+  appearance.setAttribute("aria-pressed",String(dark));
+  document.cookie="mods_theme="+root.dataset.theme+";Path=/;SameSite=Strict;Max-Age=31536000";
+  document.dispatchEvent(new Event("appearancechange"));
+};
 const language=document.querySelector("[data-language]");
 if(language){
   let dirty=false;

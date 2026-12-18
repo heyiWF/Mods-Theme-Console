@@ -90,6 +90,24 @@
   swatch.width=swatch.height=128;
   const brush=swatch.getContext("2d",{willReadFrequently:true});
   const paintPanel=()=>draw(brush,panel,panel,new Date(),new Map());
+  const {statusKey}=await import(new URL("./status.js",document.baseURI).href);
+  const {outside}=await import(new URL("./render.js",document.baseURI).href);
+  for(const l of Object.values(examples).filter(l=>l.kind==="status")){
+    const layer={...l,id:"status",x:0,y:0,w:128,h:128,fill:"#ffffff"};
+    if(statusKey(layer,null)!==(l.indicator==="battery"?"missing":"unknown"))throw Error("No status fallback");
+    panel.layers=[layer];
+    const images=new Set();
+    for(const status of [null,{battery:5,network:"offline"},{battery:97,network:"wifi"},{battery:57,charging:true,network:"mobile"}]){
+      draw(brush,panel,panel,new Date(),new Map(),false,status);
+      if(!brush.getImageData(0,0,128,128).data.some((n,i)=>i%4===0&&n>127))throw Error("Blank "+l.name);
+      images.add(swatch.toDataURL());
+    }
+    if(images.size!==4)throw Error("Static "+l.name);
+  }
+  const edge={x:-20,y:10,w:20,h:40};
+  if(!outside(edge,panel)||outside({...edge,rotation:45},panel))throw Error("Artboard edge");
+  const measured=typography.textBounds(brush,rich,{HH:"11",mm:"20",ss:"33"});
+  if(measured.w<50||measured.h<46)throw Error("Tight text bounds");
   for(const key of Object.keys(materialShapes)){
     panel.layers=[{...examples[key],id:"ink",x:0,y:0,w:128,h:128,fill:"#ffffff"}];
     paintPanel();

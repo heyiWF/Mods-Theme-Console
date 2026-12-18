@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="{{ui_lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="{{ui_lang}}" data-theme="{{'dark' if request.cookies.get('mods_theme')=='dark' else 'light'}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{tr("主题运营")}}{% endblock %} · Mods Console</title>
-<link rel="stylesheet" href="{{url_for('static',filename='console.css')}}">{% block extra %}{% endblock %}<script type="module" src="{{url_for('static',filename='console.js')}}"></script><link rel="stylesheet" href="/static/controls.css"><script type="module" src="/static/controls.js"></script></head>
+<link rel="stylesheet" href="{{url_for('static',filename='console.css')}}">{% block extra %}{% endblock %}<script type="module" src="{{url_for('static',filename='console.js')}}"></script><link rel="stylesheet" href="/static/controls.css"><link rel="stylesheet" href="/static/appearance.css"><script type="module" src="/static/controls.js"></script></head>
 <body class="{{'auth' if not g.role else ''}}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{session.csrf}}">{% endmacro %}
 {% macro logo() %}<span class="brand"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#8775ff"/><path d="M9 28V12l11 11 11-11v16" stroke="white" fill="none" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></svg> Mods Console</span>{% endmacro %}

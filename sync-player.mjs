@@ -4,7 +4,7 @@ import {dirname,join,resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
 const source=fileURLToPath(new URL(".",import.meta.url));
-const assets=["player.html","player.js","pack.js","templates.js","render.js",
+const assets=["player.html","player.js","status.js","status-paths.js","STATUS-NOTICES.txt","pack.js","templates.js","render.js",
   "typography.js","element-spec.js","elements.js","material.js","glass.js","optics.js","fields.js","tyme.mjs","TYME-LICENSE.txt",
   "GLASS-NOTICES.txt","GLASS-APACHE.txt","material-shapes.js","contour.js","MATERIAL-SHAPES-NOTICES.txt"];
 const [mode,...roots]=process.argv.slice(2);

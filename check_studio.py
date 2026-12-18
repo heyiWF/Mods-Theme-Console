@@ -106,6 +106,82 @@ def login(browser, username, password, errors):
     return page
 
 
+def verify_editor_tools(page):
+    page.goto(BASE + "/studio")
+    page.locator("#appearance").click()
+    page.fill("[name=title]", "操作回归")
+    page.select_option("[name=kind]", "clock")
+    page.locator("#new-project button.primary").click()
+    page.locator("#state").filter(has_text="已保存").wait_for()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    page.locator("[data-section=shapes]").click()
+
+    def prop(name):
+        return page.locator(f"[data-prop={name}]").first
+
+    def add(shape, *geometry):
+        page.locator(f"[data-key={shape}]").click()
+        for key, value in zip("xywh", geometry):
+            prop(key).fill(str(value))
+            prop(key).press("Tab")
+
+    def drag(start, end):
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end, steps=6)
+        page.mouse.up()
+
+    add("rect", 70, 200, 95, 85)
+    add("ellipse", 125, 410, 68, 75)
+    sheet = page.locator("#sheet").bounding_box()
+
+    def point(x, y):
+        # Default artboard is 360 x 800 dp.
+        return sheet["x"] + x * sheet["width"] / 360, sheet["y"] + y * sheet["height"] / 800
+
+    drag(point(193, 448), point(218, 448))
+    expect(prop("w")).to_have_value("95")
+    expect(prop("h")).to_have_value("75")
+    drag(point(172, 485), point(172, 497))
+    expect(prop("h")).to_have_value("85")
+    page.locator("#in").click()
+    view = page.locator("#sheet").get_attribute("style")
+    page.locator("[data-tab=layers]").click()
+    rows = page.locator(".layer[data-layer]")
+    chosen = rows.first.get_attribute("data-layer")
+    rows.nth(1).locator("button").first.click()
+    page.keyboard.press("Control+z")
+    expect(page.locator("#sheet")).to_have_attribute("style", view)
+    expect(page.locator(".layer.active")).to_have_attribute("data-layer", chosen)
+    expect(prop("h")).to_have_value("75")
+    prop("x").fill("-400")
+    prop("x").press("Tab")
+    expect(rows.first).to_have_class(re.compile("outside"))
+    rows.first.locator("button").first.click()
+    assert page.locator("#overlay").evaluate("""c => c.getContext('2d')
+        .getImageData(0,0,c.width,c.height).data.some(n=>n>0)""")
+
+    def center(row):
+        r = row.locator("button").first.bounding_box()
+        return r["x"] + r["width"]/2, r["y"] + r["height"]/2
+
+    drag(center(rows.first), center(rows.nth(2)))
+    expect(rows.nth(2)).to_have_attribute("data-layer", chosen)
+    rows.first.locator("button").first.click()
+    for index in (1, 2):
+        rows.nth(index).locator("button").first.click(modifiers=["Shift"])
+    rows.nth(1).click(button="right")
+    expect(page.locator(".layer-menu [data-align]")).to_have_count(6)
+    page.locator(".layer-menu [data-align=left]").click()
+    page.locator("#inspector [data-arrange=y]").click()
+    page.locator("#appearance").click()
+    page.locator("#save").click()
+    page.locator("#state").filter(has_text="已保存").wait_for()
+    for width in (390, 1024, 1440):
+        page.set_viewport_size({"width": width, "height": 920})
+        assert page.evaluate("document.documentElement.scrollHeight<=innerHeight+1")
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Only for a disposable GitHub Actions runner")
@@ -124,6 +200,7 @@ def main():
             admin.locator(f'.mods-list [data-value="{locale}"]').click()
             expect(admin.locator("html")).to_have_attribute("lang", locale)
             expect(admin.locator("h1")).to_have_text(title)
+        verify_editor_tools(admin)
         admin.goto(BASE + "/users")
         password = secrets.token_urlsafe(24)
         for name in ["designer1", "designer2", "ops"]:
@@ -152,7 +229,7 @@ def main():
             owner.locator("#state").filter(has_text="已保存").wait_for()
             key = owner.url.rsplit("/", 1)[1]
             if kind == "clock":
-                assert owner.evaluate(RENDER_CHECK) == [61, 36]
+                assert owner.evaluate(RENDER_CHECK) == [67, 36]
                 owner.locator("#templates").click()
                 owner.locator("[data-preset=mono]").click()
                 owner.locator("#undo").click()
@@ -193,6 +270,8 @@ def main():
                 owner.locator("button.close").click()
                 owner.locator("[data-prop=bend]").fill("26")
                 owner.locator("[data-section=elements]").click()
+                owner.locator("[data-key=lucidebattery]").click()
+                owner.locator("[data-key=androidnetwork]").click()
                 owner.locator("[data-key=pistachio]").click()
                 owner.select_option("[data-prop=hourHand]", "arrow")
                 owner.locator("[data-key=meter0]").click()
@@ -294,6 +373,8 @@ def main():
             assert meta["description"] == "简介 " + kind
             assert meta["design"] == hashlib.sha256(response.body()).hexdigest()
             if kind == "clock":
+                assert {l["indicator"]: l["iconSet"] for l in doc["layers"] if l["kind"] == "status"} == {
+                    "network": "android", "battery": "lucide"}
                 assert any(l.get("sides") == 7 for l in doc["layers"])
                 assert any(l.get("motif") == "Clover4Leaf" and l.get("effect") == "acrylic"
                            and l["luminosity"] == 46 and l["stops"] == [{"at": 37, "color": "#ff4081"}]

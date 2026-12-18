@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="{{ui_lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="{{ui_lang}}" data-theme="{{'dark' if request.cookies.get('mods_theme')=='dark' else 'light'}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{config.title}} · Mods Studio</title><meta name="csrf" content="{{session.csrf}}">
 <link rel="stylesheet" href="/static/studio.css"><link rel="stylesheet" href="/static/gallery.css"><script type="module" src="/static/board.js"></script>
-<script type="application/json" id="config">{{config|tojson}}</script><link rel="stylesheet" href="/static/controls.css"><script type="module" src="/static/controls.js"></script></head>
+<script type="application/json" id="config">{{config|tojson}}</script><link rel="stylesheet" href="/static/controls.css"><link rel="stylesheet" href="/static/appearance.css"><script type="module" src="/static/controls.js"></script></head>
 <body>
 <header>
 <a id="back" href="{{'/'+config.product+'/draft/'+config.review|string if config.review else '/studio'}}" title="{{tr("返回")}}"><b>Ｍ</b> ‹ {{tr("审核") if config.review else tr("主题库")}}</a>
@@ -28,7 +28,7 @@
 <button id="portrait" hidden>{{tr("竖屏")}}</button><button id="landscape" hidden>{{tr("横屏")}}</button></div>
 <select id="device" aria-label="{{tr("设备预览")}}"></select><button id="rotate" title="{{tr("旋转屏幕")}}">⟳</button>
 <input type="datetime-local" step="1" min="1901-01-01T00:00" max="2099-12-31T23:59" id="time" aria-label="{{tr("模拟时间")}}"><button id="now">{{tr("实时")}}</button></div>
-<div id="stage"><canvas id="rulerX" hidden></canvas><canvas id="rulerY" hidden></canvas><div id="sheet"><div id="caption"></div><canvas id="canvas"></canvas><canvas id="overlay"></canvas></div></div>
+<div id="stage"><canvas id="rulerX" hidden></canvas><canvas id="rulerY" hidden></canvas><div id="sheet"><div id="caption"></div><canvas id="canvas"></canvas></div><canvas id="overlay"></canvas></div>
 <footer><label><input type="checkbox" id="snap" checked> {{tr("吸附")}}</label><label><input type="checkbox" id="grid"> {{tr("网格")}}</label>
 <label><input type="checkbox" id="ruler"> {{tr("标尺")}}</label>
 <span id="engine"></span><div class="flex"></div><button id="out" title="{{tr('缩小')}}">−</button><button id="zoom" title="{{tr("100% 像素")}}">100%</button><button id="in" title="{{tr('放大')}}">＋</button><button id="fit">{{tr("适应")}}</button></footer>

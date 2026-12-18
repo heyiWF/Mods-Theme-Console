@@ -1,3 +1,4 @@
+import {paintStatus,sampleStatus} from "./status.js";
 import {outlines} from "./material-shapes.js";
 import spec from "./element-spec.js";
 import {SolarDay} from "./tyme.mjs";
@@ -30,6 +31,10 @@ const month={kind:"month",w:312,h:290,fill:ink,accent:violet,weekStart:1,size:15
 const week={...month,kind:"week",h:82};
 const meter={kind:"progress",w:250,h:18,fill:lilac,accent:violet,radius:12};
 const presets=[
+ ...["material","android","lucide"].flatMap((iconSet,i)=>
+   ["network","battery"].map((indicator,j)=>[iconSet+indicator,
+     [["网络 · Material","电池 · Material"],["网络 · Android","电池 · Android"],["网络 · Lucide","电池 · Lucide"]][i][j],
+     {kind:"status",w:32,h:32,fill:violet},{iconSet,indicator}])),
  ["bloomClock","紫藤花盘",face,{face:"petal",ticks:"none",numerals:"quarters",numberSize:24,minuteHand:"needle",hourWidth:10,secondHand:"circle"}],
  ["pistachio","薄荷圆点",face,{plate:mint,accent:teal,fill:teal,ticks:"dots",numerals:"all",minuteHand:"arrow",secondInk:red}],
  ["rail","轨道罗马",face,{plate:"#fff3d9",ticks:"rail",numerals:"roman",hourHand:"kite",minuteHand:"kite",secondInk:red,numberSize:13}],
@@ -276,10 +281,11 @@ function progress(c,l,t,family){
   }
 }
 
-export function paintElement(c,l,now,locale,family){
+export function paintElement(c,l,now,locale,family,status=sampleStatus){
   for(const [key,rule] of Object.entries(settings(l.kind)))l[key]??=fallback(rule,l);
   c.save();c.beginPath();c.rect(0,0,l.w,l.h);c.clip();
-  if(l.kind==="analog")dial(c,l,now,family);
+  if(l.kind==="status")paintStatus(c,l,status);
+  else if(l.kind==="analog")dial(c,l,now,family);
   else if(l.kind==="month"||l.kind==="week")calendar(c,l,now,locale,family);
   else if(l.kind==="progress")progress(c,l,now,family);
   else{

@@ -1,4 +1,4 @@
-import {draw,layoutFor,allLayers} from "./render.js";
+import {draw,layoutFor,allLayers,outside} from "./render.js";
 import {catalog,starter} from "./templates.js";
 import {unpack} from "./pack.js";
 
@@ -35,15 +35,33 @@ function resize(){
   canvas.dataset.orientation=doc.landscape&&screen.width>screen.height?"landscape":"primary";
   sync();paint();
 }
+// Android answers this one local URL off the UI thread. Never poll for
+// invisible themes, and never ask a web preview for device permissions.
+let status=embedded?null:undefined,nextRead=0,reading=false;
+async function refreshStatus(){
+  if(!embedded||reading||performance.now()<nextRead||document.hidden||hold)return;
+  const board=layoutFor(doc,screen);
+  if(!board.layers.some(l=>l.kind==="status"&&!l.hidden&&!outside(l,board)))return;
+  const previous=status;
+  reading=true;
+  try{
+    const response=await fetch("./status.json",{cache:"no-store"});
+    status=response.ok?await response.json():null;
+  }catch{status=null}
+  finally{reading=false;nextRead=performance.now()+2000}
+  if(!hold&&!document.hidden&&doc&&JSON.stringify(previous)!==JSON.stringify(status))paint();
+}
 function paint(){
+  refreshStatus();
   delete canvas.dataset.engine;
-  draw(ctx,doc,screen,hold||new Date(),media);
+  draw(ctx,doc,screen,hold||new Date(),media,false,status);
   $("freeze").textContent=hold?t("实时","Live"):t("定格","Freeze");
   if(!busy)$("info").textContent=notice || screen.width+" × "+screen.height+" · "+(canvas.dataset.engine||"Canvas 2D");
 }
 function sync(){
+  const board=layoutFor(doc,screen);
   for(const item of media.values())if(item instanceof HTMLVideoElement){
-    if(hold||document.hidden||!layoutFor(doc,screen).layers.some(l=>!l.hidden&&media.get(l.asset)===item))item.pause();
+    if(hold||document.hidden||!board.layers.some(l=>!l.hidden&&media.get(l.asset)===item&&!outside(l,board)))item.pause();
     else item.play().catch(()=>{});
   }
 }
@@ -180,7 +198,8 @@ else pick();
 new ResizeObserver(()=>{if(doc)resize()}).observe(canvas.parentElement);
 function tick(now){
   if(doc&&!hold&&!busy&&!document.hidden){
-    const moving=canvas.dataset.textMoving||layoutFor(doc,screen).layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS")));
+    const board=layoutFor(doc,screen);
+    const moving=canvas.dataset.textMoving||board.layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS"))&&!outside(l,board));
     if(now-stamp>(moving?50:500)){
       paint();stamp=now;
     }

@@ -1,12 +1,13 @@
 import {fonts,paintText,roleOf} from "./typography.js";
 import {paintElement,motif,isMaterialShape} from "./elements.js";
+import {statusKey,sampleStatus} from "./status.js";
 import {values} from "./fields.js";
 
 import {glass} from "./glass.js";
 import {drawComponent} from "./material.js";
 
 export const names = {
-  motif:"Material 形状",material:"旧版静态图层",
+  status:"系统状态",motif:"Material 形状",material:"旧版静态图层",
   text:"文本", field:"自定义", analog:"表盘",month:"月历",week:"周历",progress:"时间进度",
   rect:"矩形",ellipse:"椭圆",triangle:"三角形",diamond:"菱形",polygon:"多边形",star:"星形",
   line:"线条",arrow:"箭头",ring:"圆环",arc:"圆弧",heart:"心形",cross:"十字",tag:"标签",bubble:"气泡",wave:"波浪",
@@ -164,7 +165,16 @@ export function layoutFor(doc,screen){
 export function allLayers(doc){
   return doc.landscape?doc.layers.concat(doc.landscape.layers):doc.layers;
 }
-export function draw(c,doc,screen,now,media,interactive=false) {
+// Separating axes of the canvas and the rotated layer. Touching an edge
+// alone leaves no visible area, even if effects extend beyond the layer.
+export function outside(l,board){
+  const [w,h]=dims(board),x=l.x+(l.w-w)/2,y=l.y+(l.h-h)/2;
+  const a=(l.rotation||0)*Math.PI/180,u=Math.cos(a),v=Math.sin(a),c=Math.abs(u),s=Math.abs(v);
+  return Math.abs(x)*2>=w+l.w*c+l.h*s||Math.abs(y)*2>=h+l.h*c+l.w*s||
+    Math.abs(x*u+y*v)*2>=l.w+w*c+h*s||Math.abs(y*u-x*v)*2>=l.h+w*s+h*c;
+}
+
+export function draw(c,doc,screen,now,media,interactive=false,status) {
   doc=layoutFor(doc,screen);
   c.save();
   try {
@@ -176,11 +186,11 @@ export function draw(c,doc,screen,now,media,interactive=false) {
       const {x,y,w,h}=frame(doc,screen);
       c.beginPath();c.rect(x,y,w,h);c.clip();
     }
-    paintLayers(c,doc,screen,now,media,interactive);
+    paintLayers(c,doc,screen,now,media,interactive,status);
   } finally {c.restore()}
 }
 
-function paintLayers(c,doc,screen,now,media,interactive) {
+function paintLayers(c,doc,screen,now,media,interactive,status) {
   let fields;
   try {fields=values(now,doc.locale)} catch {fields={}}
   // A cache key describes the actual pixels behind a lens, including loaded
@@ -189,14 +199,14 @@ function paintLayers(c,doc,screen,now,media,interactive) {
   let stamp=lastLens>=0?JSON.stringify([screen.width,screen.height,screen.dpi,doc.background,
     doc.accent,doc.locale,doc.mode,doc.width,doc.height,doc.dpi,interactive]):"";
   for(const [index,layer] of doc.layers.entries()) {
-    if(layer.hidden)continue;
+    if(layer.hidden||outside(layer,doc))continue;
     const l=adapt(layer,doc,screen),{w,h,kind:k}=l;
     if(l.bind&&l.bind!=="manual")l.value=boundValue(l.bind,now);
     const value=l.text;
     if(stamp&&index<=lastLens){
       if(k==="video"||k==="analog"||k==="field"||k==="text"&&l.overflow==="marquee")stamp="";
       else {
-        const tick=k==="week"||k==="month"?(l.rotateFields?Math.floor(+now/1000):now.toDateString()):k==="progress"?Math.floor(+now/1000):null;
+        const tick=k==="status"?statusKey(l,status===undefined?sampleStatus:status):k==="week"||k==="month"?(l.rotateFields?Math.floor(+now/1000):now.toDateString()):k==="progress"?Math.floor(+now/1000):null;
         stamp+=JSON.stringify([l,value,tick,media.get(l.asset)?.naturalWidth,media.get(l.font)?.status]);
       }
     }
@@ -221,8 +231,8 @@ function paintLayers(c,doc,screen,now,media,interactive) {
       if(k==="material"){drawComponent(c,l);continue}
       const face=l.font==="StudioOverride"||fonts.includes(l.font)?l.font:l.font?"asset"+l.font:"sans-serif";
       const family=face+", sans-serif";
-      if(["analog","month","week","progress"].includes(k)||
-          (k==="motif"&&!isMaterialShape(l.motif)&&(!l.effect||l.effect==="none"))){paintElement(c,l,now,doc.locale,family);continue}
+      if(["status","analog","month","week","progress"].includes(k)||
+          (k==="motif"&&!isMaterialShape(l.motif)&&(!l.effect||l.effect==="none"))){paintElement(c,l,now,doc.locale,family,status);continue}
       if(["text","field"].includes(k)){
         paintText(c,layer,l,fields,now,doc.typography?.[roleOf(l)]);
         continue;
