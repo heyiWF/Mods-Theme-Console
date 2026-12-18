@@ -6,12 +6,12 @@ export const roles={auto:"自动识别",time:"时间文字",date:"日期文字",
 export const motions={inherit:"跟随客户端",none:"无",fade:"淡入淡出",slide_up:"上滑",slide_down:"下滑",slide_right:"右滑",scale:"缩放",flip:"翻转",scan:"扫描"};
 export const overflows={auto:"自动 · 长字段滚动",marquee:"溢出时滚动",wrap:"自动换行",shrink:"压缩至框内",ellipsis:"省略号"};
 export const textSource=l=>l.kind==="field"?l.format??presets[l.field]??"{"+l.field+"}":l.text||"";
-export function usesDeviceStatus(l){
-  if(l.kind==="status")return true;
+export function usesDeviceStatus(l,networkOnly=false){
+  if(l.kind==="status")return !networkOnly||l.indicator!=="battery";
   if(l.kind!=="field")return false;
   // Use the format tokenizer to skip quoted literals, including escaped quotes.
   for(const [token] of textSource(l).matchAll(tokens)){
-    if(token==="{电量百分比}"||token==="{网络状态}")return true;
+    if(token==="{网络状态}"||(!networkOnly&&token==="{电量百分比}"))return true;
   }
   return false;
 }

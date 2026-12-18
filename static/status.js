@@ -4,11 +4,11 @@ const cache=new Map();
 export const sampleStatus={network:"wifi",battery:68,charging:false};
 
 const networkLabels={
-  "zh-CN":{offline:"离线",mobile:"移动网络",ethernet:"以太网",other:"已连接",unknown:"未知"},
-  "zh-TW":{offline:"離線",mobile:"行動網路",ethernet:"乙太網路",other:"已連線",unknown:"未知"},
-  "en-US":{offline:"Offline",mobile:"Mobile",ethernet:"Ethernet",other:"Connected",unknown:"Unknown"},
-  "ja-JP":{offline:"オフライン",mobile:"モバイル",ethernet:"有線LAN",other:"接続済み",unknown:"不明"},
-  "ko-KR":{offline:"오프라인",mobile:"모바일",ethernet:"이더넷",other:"연결됨",unknown:"알 수 없음"}
+  "zh-CN":{offline:"离线",mobile:"移动网络",ethernet:"以太网",other:"在线"},
+  "zh-TW":{offline:"離線",mobile:"行動網路",ethernet:"乙太網路",other:"在線"},
+  "en-US":{offline:"Offline",mobile:"Mobile",ethernet:"Ethernet",other:"Online"},
+  "ja-JP":{offline:"オフライン",mobile:"モバイル",ethernet:"有線LAN",other:"オンライン"},
+  "ko-KR":{offline:"오프라인",mobile:"모바일",ethernet:"이더넷",other:"온라인"}
 };
 function batteryLevel(state){
   const level=state?.battery;
@@ -19,7 +19,9 @@ function networkKey(state){
 }
 export function statusFields(locale,state=sampleStatus){
   const labels=networkLabels[locale]||networkLabels["zh-CN"];
-  return {电量百分比:(batteryLevel(state)??"--")+"%",网络状态:labels[networkKey(state)]??"Wi-Fi"};
+  const key=networkKey(state);
+  const network=key==="unknown"?labels.offline:labels[key]??"Wi-Fi";
+  return {电量百分比:(batteryLevel(state)??"--")+"%",网络状态:network};
 }
 
 export function statusKey(l,state){

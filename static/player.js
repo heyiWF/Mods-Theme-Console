@@ -38,16 +38,17 @@ function resize(){
 }
 // Android answers this one local URL off the UI thread. Never poll for
 // invisible themes, and never ask a web preview for device permissions.
-let status=embedded?null:undefined,nextRead=0,reading=false,needsStatus=false;
+let status=embedded?null:undefined,nextRead=0,reading=false,statusUrl=null;
 async function refreshStatus(){
-  if(!needsStatus||reading||performance.now()<nextRead||document.hidden||hold)return;
-  const previous=status;
+  if(!statusUrl||reading||performance.now()<nextRead||document.hidden||hold)return;
+  const previous=status,requested=statusUrl;
   reading=true;
   try{
-    const response=await fetch("./status.json",{cache:"no-store"});
-    status=response.ok?await response.json():null;
-  }catch{status=null}
-  finally{reading=false;nextRead=performance.now()+2000}
+    const response=await fetch(requested,{cache:"no-store"});
+    const snapshot=response.ok?await response.json():null;
+    if(requested===statusUrl)status=snapshot;
+  }catch{if(requested===statusUrl)status=null}
+  finally{reading=false;nextRead=requested===statusUrl?performance.now()+2000:0}
   if(!hold&&!document.hidden&&doc&&JSON.stringify(previous)!==JSON.stringify(status))paint();
 }
 function paint(){
@@ -60,7 +61,11 @@ function paint(){
 function sync(){
   if(!doc)return;
   const board=layoutFor(doc,screen);
-  needsStatus=embedded&&board.layers.some(l=>!l.hidden&&usesDeviceStatus(l)&&!outside(l,board));
+  if(embedded){
+    const indicators=board.layers.filter(l=>!l.hidden&&usesDeviceStatus(l)&&!outside(l,board));
+    const url=!indicators.length?null:indicators.some(l=>usesDeviceStatus(l,true))?"./status.json":"./status.json?battery";
+    if(url!==statusUrl){statusUrl=url;nextRead=0}
+  }
   for(const item of media.values())if(item instanceof HTMLVideoElement){
     if(hold||document.hidden||!board.layers.some(l=>!l.hidden&&media.get(l.asset)===item&&!outside(l,board)))item.pause();
     else item.play().catch(()=>{});

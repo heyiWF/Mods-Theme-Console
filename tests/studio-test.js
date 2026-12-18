@@ -29,13 +29,19 @@
     return log.map(row=>row[0]).join("");
   };
   expectText(readStatus()==="68% · Wi-Fi","web status sample");
-  expectText(readStatus(null)==="--% · 未知","missing status");
+  expectText(readStatus(null)==="--% · 离线","missing status");
+  expectText(readStatus({battery:68,network:"other"})==="68% · 在线","reachable, no network type");
+  expectText(readStatus({battery:68,network:"unknown"})==="68% · 离线","unreachable, no network type");
+  expectText(readStatus({battery:68,network:"other"},"en-US")==="68% · Online","online translation");
   expectText(readStatus({battery:0,network:"offline"})==="0% · 离线","empty battery and offline");
   expectText(readStatus({battery:100,network:"mobile"},"zh-TW")==="100% · 行動網路","full battery");
   expectText(readStatus({battery:53,charging:true,network:"ethernet"},"en-US")==="53% · Ethernet","charging");
   expectText(readStatus({battery:-1,network:"fair"},"ko-KR")==="--% · Wi-Fi","weak signal");
-  expectText(readStatus({battery:101,network:"other"},"ja-JP")==="--% · 接続済み","other network");
+  expectText(readStatus({battery:101,network:"other"},"ja-JP")==="--% · オンライン","other network");
   const uses=typography.usesDeviceStatus;
+  expectText(uses(deviceField,true)&&uses({kind:"status",indicator:"network"},true)&&
+    !uses({kind:"status",indicator:"battery"},true)&&!uses({...rich,format:"{电量百分比} '{网络状态}'"},true),
+    "battery-only themes must not request connectivity checks");
   expectText(uses(deviceField)&&uses({kind:"field",field:"电量百分比"})&&uses({...rich,format:"HH:mm {网络状态}"})&&
     !uses({...rich,format:"'{电量百分比}' HH:mm"})&&!uses({kind:"text",text:"{网络状态}"})&&!uses(rich),"status dependencies");
   const redraw=ms=>{log.length=0;draw(paint,base,base,new Date(+instant+ms),new Map())};
