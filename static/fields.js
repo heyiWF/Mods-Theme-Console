@@ -1,4 +1,5 @@
 import {SolarDay, SolarTime} from "./tyme.mjs";
+import {statusFields} from "./status.js";
 
 export const presets = {
   时间:"HH:mm", 秒钟:"HH:mm:ss", 毫秒:"ss.SSS", 十二小时:"hh:mm a", 上午下午:"a",
@@ -7,6 +8,7 @@ export const presets = {
 };
 export const groups = {
   "日期与时间":Object.keys(presets),
+  "系统状态":["电量百分比","网络状态"],
   "农历与节气":"农历 农历全称 农月 农日 生肖 干支年 干支月 干支日 时辰 八字 节气 当日节气 节气日 物候 月相 节日 假日 星座".split(" "),
   "黄历与天象":"宜 忌 时宜 时忌 值日 十二神 九星 月将 吉神凶煞 二十八宿 六曜 小六壬 胎神 彭祖百忌 纳音 喜神 财神 福神 冲煞".split(" "),
   "更多历法":"回历 藏历 三伏 数九 梅雨 儒略日 年内日序 今日进度".split(" ")
@@ -17,7 +19,7 @@ const digits = "零一二三四五六七八九";
 const cn = n => n<10 ? digits[n] : (n<20?"":digits[Math.floor(n/10)])+"十"+(n%10?digits[n%10]:"");
 const pad = n => String(n).padStart(2,"0");
 
-export function values(date, locale) {
+export function values(date, locale, status) {
   const y=date.getFullYear(), m=date.getMonth()+1, d=date.getDate(), h=date.getHours();
   const hour=h%12||12, min=date.getMinutes(), sec=date.getSeconds();
   const key=[y,m,d,locale].join("-");
@@ -56,7 +58,7 @@ export function values(date, locale) {
     hourly={时辰:t.getName(),八字:text(t.getEightChar()),时宜:text(t.getRecommends()),时忌:text(t.getAvoids())};
     hourKey=key+h;
   }
-  return {...daily,...hourly,locale,H:h,HH:pad(h),h:hour,hh:pad(hour),m:min,mm:pad(min),s:sec,ss:pad(sec),
+  return {...daily,...hourly,...statusFields(locale,status),locale,H:h,HH:pad(h),h:hour,hh:pad(hour),m:min,mm:pad(min),s:sec,ss:pad(sec),
     SSS:String(date.getMilliseconds()).padStart(3,"0"),
     a:date.toLocaleTimeString(locale,{hour:"numeric",hour12:true}).replace(/[0-9:\s时時시]/g,""),
     今日进度:((h*3600+min*60+sec)/864).toFixed(1)+"%"};

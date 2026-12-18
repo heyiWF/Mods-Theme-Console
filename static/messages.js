@@ -2,6 +2,7 @@ export default {
  "深色模式": ["深色模式", "Dark mode"],
  "系统状态": ["系統狀態", "Device status"],
  "电池电量": ["電池電量", "Battery level"],
+ "电量百分比": ["電量百分比", "Battery percentage"],
  "网络状态": ["網路狀態", "Network status"],
  "图标风格": ["圖示風格", "Icon style"],
  "状态类型": ["狀態類型", "Indicator"],

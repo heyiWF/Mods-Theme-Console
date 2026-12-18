@@ -607,7 +607,10 @@ function makeLayer(data,point) {
     if(k==="text")l.text=t("双击编辑文字");
     if(k==="field"){l.field=field||"自定义";l.format=presets[l.field]||"{"+l.field+"}"}
   }
-  if(k==="field")Object.assign(l,measureTextLayer(l));
+  if(k==="field"){
+    if(groups["系统状态"].includes(field))l.overflow="shrink";
+    Object.assign(l,measureTextLayer(l));
+  }
   if(k==="progress"||k==="line")Object.assign(l,{w:w*.55,h:6,fill:k==="progress"?"#9699a9":l.fill});
   if(k==="arc"||k==="ring"||k==="line")l.strokeWidth=4;
   if(data.example)Object.assign(l,examples[data.example],{name:t(examples[data.example].name)});

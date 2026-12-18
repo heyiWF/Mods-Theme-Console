@@ -192,7 +192,7 @@ export function draw(c,doc,screen,now,media,interactive=false,status) {
 
 function paintLayers(c,doc,screen,now,media,interactive,status) {
   let fields;
-  try {fields=values(now,doc.locale)} catch {fields={}}
+  try {fields=values(now,doc.locale,status)} catch {fields={}}
   // A cache key describes the actual pixels behind a lens, including loaded
   // fonts, image readiness and time-derived text.
   const lastLens=doc.layers.findLastIndex(l=>!l.hidden&&l.effect&&l.effect!=="none");

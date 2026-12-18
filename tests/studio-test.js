@@ -21,6 +21,23 @@
   paint.fillText=(text,x,y)=>{log.push([text,x+paint.getTransform().e,y,paint.font]);write(text,x,y)};
   const base={...starter("clock","mono"),layers:[rich],width:360,height:200,dpi:160};
   const instant=new Date(2028,1,29,12,34,56);
+  const deviceField={...rich,format:"{电量百分比} · {网络状态}",runs:[],overflow:"shrink"};
+  const readStatus=(state,locale="zh-CN")=>{
+    const panel={...base,locale,layers:[deviceField]};
+    log.length=0;
+    draw(paint,panel,panel,instant,new Map(),false,state);
+    return log.map(row=>row[0]).join("");
+  };
+  expectText(readStatus()==="68% · Wi-Fi","web status sample");
+  expectText(readStatus(null)==="--% · 未知","missing status");
+  expectText(readStatus({battery:0,network:"offline"})==="0% · 离线","empty battery and offline");
+  expectText(readStatus({battery:100,network:"mobile"},"zh-TW")==="100% · 行動網路","full battery");
+  expectText(readStatus({battery:53,charging:true,network:"ethernet"},"en-US")==="53% · Ethernet","charging");
+  expectText(readStatus({battery:-1,network:"fair"},"ko-KR")==="--% · Wi-Fi","weak signal");
+  expectText(readStatus({battery:101,network:"other"},"ja-JP")==="--% · 接続済み","other network");
+  const uses=typography.usesDeviceStatus;
+  expectText(uses(deviceField)&&uses({kind:"field",field:"电量百分比"})&&uses({...rich,format:"HH:mm {网络状态}"})&&
+    !uses({...rich,format:"'{电量百分比}' HH:mm"})&&!uses({kind:"text",text:"{网络状态}"})&&!uses(rich),"status dependencies");
   const redraw=ms=>{log.length=0;draw(paint,base,base,new Date(+instant+ms),new Map())};
   redraw(0);
   expectText(log[0][0]==="12"&&log[0][3].includes("46px")&&log[2][3].includes("28px"),"mixed type sizes");

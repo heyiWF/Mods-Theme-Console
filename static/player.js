@@ -1,4 +1,5 @@
 import {draw,layoutFor,allLayers,outside} from "./render.js";
+import {usesDeviceStatus} from "./typography.js";
 import {catalog,starter} from "./templates.js";
 import {unpack} from "./pack.js";
 
@@ -37,11 +38,9 @@ function resize(){
 }
 // Android answers this one local URL off the UI thread. Never poll for
 // invisible themes, and never ask a web preview for device permissions.
-let status=embedded?null:undefined,nextRead=0,reading=false;
+let status=embedded?null:undefined,nextRead=0,reading=false,needsStatus=false;
 async function refreshStatus(){
-  if(!embedded||reading||performance.now()<nextRead||document.hidden||hold)return;
-  const board=layoutFor(doc,screen);
-  if(!board.layers.some(l=>l.kind==="status"&&!l.hidden&&!outside(l,board)))return;
+  if(!needsStatus||reading||performance.now()<nextRead||document.hidden||hold)return;
   const previous=status;
   reading=true;
   try{
@@ -59,7 +58,9 @@ function paint(){
   if(!busy)$("info").textContent=notice || screen.width+" × "+screen.height+" · "+(canvas.dataset.engine||"Canvas 2D");
 }
 function sync(){
+  if(!doc)return;
   const board=layoutFor(doc,screen);
+  needsStatus=embedded&&board.layers.some(l=>!l.hidden&&usesDeviceStatus(l)&&!outside(l,board));
   for(const item of media.values())if(item instanceof HTMLVideoElement){
     if(hold||document.hidden||!board.layers.some(l=>!l.hidden&&media.get(l.asset)===item&&!outside(l,board)))item.pause();
     else item.play().catch(()=>{});

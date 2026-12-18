@@ -269,6 +269,10 @@ def main():
                 assert owner.locator(".comparison canvas").count() == 3
                 owner.locator("button.close").click()
                 owner.locator("[data-prop=bend]").fill("26")
+                owner.locator("[data-section=fields]").click()
+                for field in ("电量百分比", "网络状态"):
+                    owner.locator(f'[data-key="{field}"]').click()
+                    expect(owner.locator("[data-prop=format]")).to_have_value("{" + field + "}")
                 owner.locator("[data-section=elements]").click()
                 owner.locator("[data-key=lucidebattery]").click()
                 owner.locator("[data-key=androidnetwork]").click()
@@ -376,6 +380,7 @@ def main():
                 assert {l["indicator"]: l["iconSet"] for l in doc["layers"] if l["kind"] == "status"} == {
                     "network": "android", "battery": "lucide"}
                 assert any(l.get("sides") == 7 for l in doc["layers"])
+                assert {"{电量百分比}", "{网络状态}"} <= {l.get("format") for l in doc["layers"] if l["kind"] == "field"}
                 assert any(l.get("motif") == "Clover4Leaf" and l.get("effect") == "acrylic"
                            and l["luminosity"] == 46 and l["stops"] == [{"at": 37, "color": "#ff4081"}]
                            for l in doc["layers"])
