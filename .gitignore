@@ -1,9 +1,11 @@
 vendor/
 backups/
 .env
+qweather.properties
 *.db*
 *.sqlite*
 .venv/
 __pycache__/
 *.pyc
 test-results/
+node_modules/

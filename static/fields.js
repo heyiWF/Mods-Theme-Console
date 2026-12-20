@@ -1,4 +1,5 @@
 import {SolarDay, SolarTime} from "./tyme.mjs";
+import {weatherGroups,weatherText,sampleWeather} from "./weather.js";
 import {statusFields} from "./status.js";
 
 export const presets = {
@@ -9,6 +10,7 @@ export const presets = {
 export const groups = {
   "日期与时间":Object.keys(presets),
   "系统状态":["电量百分比","网络状态"],
+  ...weatherGroups,
   "农历与节气":"农历 农历全称 农月 农日 生肖 干支年 干支月 干支日 时辰 八字 节气 当日节气 节气日 物候 月相 节日 假日 星座".split(" "),
   "黄历与天象":"宜 忌 时宜 时忌 值日 十二神 九星 月将 吉神凶煞 二十八宿 六曜 小六壬 胎神 彭祖百忌 纳音 喜神 财神 福神 冲煞".split(" "),
   "更多历法":"回历 藏历 三伏 数九 梅雨 儒略日 年内日序 今日进度".split(" ")
@@ -58,7 +60,7 @@ export function values(date, locale, status) {
     hourly={时辰:t.getName(),八字:text(t.getEightChar()),时宜:text(t.getRecommends()),时忌:text(t.getAvoids())};
     hourKey=key+h;
   }
-  return {...daily,...hourly,...statusFields(locale,status),locale,H:h,HH:pad(h),h:hour,hh:pad(hour),m:min,mm:pad(min),s:sec,ss:pad(sec),
+  return {weather:status===undefined?sampleWeather(date):status?.weather,...daily,...hourly,...statusFields(locale,status),locale,H:h,HH:pad(h),h:hour,hh:pad(hour),m:min,mm:pad(min),s:sec,ss:pad(sec),
     SSS:String(date.getMilliseconds()).padStart(3,"0"),
     a:date.toLocaleTimeString(locale,{hour:"numeric",hour12:true}).replace(/[0-9:\s时時시]/g,""),
     今日进度:((h*3600+min*60+sec)/864).toFixed(1)+"%"};
@@ -68,6 +70,7 @@ export const tokens=/''|'(?:[^']|'')*'|\{[^{}]+\}|y+|Y+|M+|d+|D+|E+|HH|H|hh|h|mm
 export function format(pattern, fields) {
   const rendered=pattern.slice(0,200).replace(tokens,
     token=>token==="''"?"'":token.startsWith("'")?token.slice(1,-1).replaceAll("''","'"):
+      (token.startsWith("{")?weatherText(token.slice(1,-1),fields.weather,fields.locale):undefined)??
       fields[token.startsWith("{")?token.slice(1,-1):
         token[0]==="y"?(token.length===2?"yy":"yyyy"):
         token[0]==="Y"?(token.length===3?"YYY":"YYYY"):

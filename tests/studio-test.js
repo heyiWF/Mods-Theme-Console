@@ -64,6 +64,32 @@
   const bundle=await pack(doc,"clock",{},null);
   const saved=await unpack(bundle);
   const dual={...doc,landscape:{width:800,height:360,dpi:160,mode:"fit",background:"#4c739d",accent:"#ffdd99",layers:[]}};
+  const weather=await import(new URL("./weather.js",document.baseURI).href);
+  const samples=weather.sampleWeather(instant);
+  expectText(weather.weatherText("实况.湿度",samples)==="62%"&&
+    weather.weatherText("逐日7.最高温",samples)==="28°C"&&weather.weatherText("逐时24.温度",samples)==="20°C"&&
+    weather.weatherText("逐日2.白天天气",samples)==="小雨"&&weather.weatherText("实况.天气",null)==="--","weather fields");
+  expectText(weather.weatherText("实况.风向",samples,"zh-CN")==="东南风"&&
+    weather.weatherText("逐日7.月相",samples,"zh-TW")==="滿月"&&
+    weather.weatherText("逐日4.夜间降水类型",samples,"zh-CN")==="无降水"&&
+    weather.weatherText("逐日1.民用晨光",samples)==="05:49"&&
+    weather.weatherText("逐日3.夜间结束时间",samples)==="07:00"&&
+    /^\d{4}-\d{2}-\d{2}$/.test(weather.weatherText("逐日1.日期",samples)),"weather labels");
+  const weatherLayer={kind:"field",format:"'{实况.天气}' {逐日7.最高温} {逐时24.温度}"};
+  expectText(typography.weatherNeeds(weatherLayer).join()==="daily,hourly","weather dependencies");
+  const icon={id:"sun",kind:"weather",weatherSource:"hourly",forecastIndex:24,x:0,y:0,w:56,h:56};
+  const button={id:"go",kind:"control",control:"filled",action:"dialog",target:"detail",x:20,y:12,w:96,h:48};
+  const design={...dual,layers:[button],pages:[{...dual.landscape,id:"detail",name:"Forecast",layers:[icon]}]};
+  const interactive=(await unpack(await pack(design,"clock",{},null))).doc;
+  expectText(interactive.pages[0].layers[0].forecastIndex===24,"forecast icon");
+  for(const patch of [{action:"javascript"},{control:"iframe"},{target:"missing"},{target:"https://invalid"}]){
+    const bad={...design,layers:[{...button,...patch}]};
+    if(await pack(bad,"clock",{},null).then(()=>true,()=>false))throw Error("unsafe action");
+  }
+  for(const patch of [{forecastIndex:25},{forecastIndex:0},{weatherSource:"daily"},{weatherSource:"current"}]){
+    const bad={...design,layers:[{...icon,...patch}]};
+    if(await pack(bad,"clock",{},null).then(()=>true,()=>false))throw Error("invalid forecast");
+  }
   const pair=(await unpack(await pack(dual,"clock",{},null))).doc;
   const wideCanvas=document.createElement("canvas");wideCanvas.width=800;wideCanvas.height=360;
   const wc=wideCanvas.getContext("2d");

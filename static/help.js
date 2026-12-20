@@ -1,4 +1,5 @@
 import {values,format,groups,presets} from "./fields.js";
+import {parseWeather} from "./weather.js";
 import {t} from "./i18n.js";
 
 // The sandbox uses the exact formatter and date in the artboard, including Tyme.
@@ -55,7 +56,7 @@ export function fieldGuide(host,time,locale,initial,apply){
     for(const key of keys){
       const source=presets[key]||"{"+key+"}";
       const value=format(source,fields);
-      const b=action(list,t(key)+" · "+(value.slice(0,20)||"—")+(value.length>20?"…":""),()=>insert(source));
+      const b=action(list,t(parseWeather(key)?.name||key)+" · "+(value.slice(0,20)||"—")+(value.length>20?"…":""),()=>insert(source));
       b.title=source+" → "+value;
     }
   }

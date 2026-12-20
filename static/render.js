@@ -4,10 +4,11 @@ import {statusKey,sampleStatus} from "./status.js";
 import {values} from "./fields.js";
 
 import {glass} from "./glass.js";
+import {weatherIcon} from "./weather.js";
 import {drawComponent} from "./material.js";
 
 export const names = {
-  status:"系统状态",motif:"Material 形状",material:"旧版静态图层",
+  control:"交互控件",weather:"天气图标",status:"系统状态",motif:"Material 形状",material:"旧版静态图层",
   text:"文本", field:"自定义", analog:"表盘",month:"月历",week:"周历",progress:"时间进度",
   rect:"矩形",ellipse:"椭圆",triangle:"三角形",diamond:"菱形",polygon:"多边形",star:"星形",
   line:"线条",arrow:"箭头",ring:"圆环",arc:"圆弧",heart:"心形",cross:"十字",tag:"标签",bubble:"气泡",wave:"波浪",
@@ -163,7 +164,7 @@ export function layoutFor(doc,screen){
   return {...doc,...doc.landscape};
 }
 export function allLayers(doc){
-  return doc.landscape?doc.layers.concat(doc.landscape.layers):doc.layers;
+  return [doc,...(doc.pages||[])].flatMap(p=>p.landscape?p.layers.concat(p.landscape.layers):p.layers);
 }
 // Separating axes of the canvas and the rotated layer. Touching an edge
 // alone leaves no visible area, even if effects extend beyond the layer.
@@ -204,7 +205,7 @@ function paintLayers(c,doc,screen,now,media,interactive,status) {
     if(l.bind&&l.bind!=="manual")l.value=boundValue(l.bind,now);
     const value=l.text;
     if(stamp&&index<=lastLens){
-      if(k==="video"||k==="analog"||k==="field"||k==="text"&&l.overflow==="marquee")stamp="";
+      if(k==="weather"||k==="video"||k==="analog"||k==="field"||k==="text"&&l.overflow==="marquee")stamp="";
       else {
         const tick=k==="status"?statusKey(l,status===undefined?sampleStatus:status):k==="week"||k==="month"?(l.rotateFields?Math.floor(+now/1000):now.toDateString()):k==="progress"?Math.floor(+now/1000):null;
         stamp+=JSON.stringify([l,value,tick,media.get(l.asset)?.naturalWidth,media.get(l.font)?.status]);
@@ -228,6 +229,16 @@ function paintLayers(c,doc,screen,now,media,interactive,status) {
         grad.addColorStop(1,l.gradient);c.fillStyle=grad;
       }
       c.strokeStyle=l.stroke||"#000000";c.lineWidth=Math.max(.1,(l.strokeWidth||1)*scale);
+      if(k==="weather"){weatherIcon(c,l,fields.weather);continue}
+      // Interactive surfaces use the actual Material DOM. Only flattened exports need a canvas proxy.
+      if(k==="control"){
+        if(!c.canvas.hasAttribute("data-live")){
+          const component=({checkbox:"check",switch:"switch",slider:"slider",chip:"chip"})[l.control]||"button";
+          drawComponent(c,{...l,component,variant:["text","outlined"].includes(l.control)?l.control:"filled",
+            accent:l.fill,ink:"#ffffff",radius:h/2,icon:"none",state:l.initial===1,value:l.initial});
+        }
+        continue;
+      }
       if(k==="material"){drawComponent(c,l);continue}
       const face=l.font==="StudioOverride"||fonts.includes(l.font)?l.font:l.font?"asset"+l.font:"sans-serif";
       const family=face+", sans-serif";

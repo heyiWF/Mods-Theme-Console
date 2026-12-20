@@ -1,3 +1,7 @@
+import {Interactions,pageFor} from "./interactions.js";
+import spec from "./interaction-spec.js";
+import {parseWeather} from "./weather.js";
+import {allLayers,layoutFor} from "./render.js";
 import {textBounds,roles,motions,overflows,roleOf,selectionRange,styleSelection,rebase,fontRefs} from "./typography.js";
 import {symbol,iconButton} from "./icons.js";
 import {fieldGuide} from "./help.js";
@@ -22,25 +26,107 @@ function newDesign(preset){
   for(const layer of design.layers)if(layer.name)layer.name=t(layer.name);
   return design;
 }
-let doc=cfg.doc.schema?cfg.doc:newDesign(cfg.doc.preset);
-let alternate=doc.landscape||null;
-delete doc.landscape;
+const flow=new Interactions(canvas,render);
+flow.previous=id=>{
+  const prior=document.createElement("canvas");
+  prior.width=screen.width;prior.height=screen.height;prior.dataset.live="";
+  const board=pageFor(project(),id);
+  draw(prior.getContext("2d"),board,screen,previewTime(),media);
+  return {board,canvas:prior};
+};
+let doc,alternate,base,pages,activePage;
 const layoutKeys=["width","height","dpi","mode","background","accent","layers"];
 const layoutData=value=>Object.fromEntries(layoutKeys.map(k=>[k,value[k]]));
 const horizontal=value=>value.width>value.height;
 function project(){
-  if(!alternate)return doc;
-  return horizontal(doc)?{...doc,...alternate,landscape:layoutData(doc)}:{...doc,landscape:alternate};
+  const current=!alternate?doc:horizontal(doc)?{...doc,...alternate,landscape:layoutData(doc)}:{...doc,landscape:alternate};
+  const layout={...layoutData(current),...(alternate?{landscape:current.landscape}:{})};
+  const home=activePage==="home"?current:{...current,...layoutData(base),landscape:base.landscape};
+  if(!home.landscape)delete home.landscape;
+  return pages.length?{...home,pages:pages.map(p=>p.id===activePage?{id:p.id,name:p.name,...layout}:p)}:home;
 }
 function visibleBoard(){
+  if(preview)return layoutFor(pageFor(project(),flow.page),screen);
   if(!alternate||horizontal(screen)===horizontal(doc))return doc;
   return {...doc,...alternate};
 }
-function restore(value,wide){
-  alternate=value.landscape||null;
-  delete value.landscape;
-  doc=value;
+function restore(value,wide,page="home"){
+  const {pages:list=[],...home}=value;
+  pages=list;base=home;
+  const current=pages.find(p=>p.id===page);
+  activePage=current?.id||"home";
+  doc=current?{...home,...layoutData(current)}:{...home};
+  alternate=(current||home).landscape||null;
+  delete doc.landscape;
   if(wide&&alternate)swapBoards();
+}
+restore(cfg.doc.schema?cfg.doc:newDesign(cfg.doc.preset));
+function showPage(id,next=project(),change=false){
+  if(preview||drag)return;
+  restore(next,horizontal(doc),id);
+  screen=doc;selection=[];side="page";$("device").selectedIndex=0;
+  if(change)changed();else refreshUI();
+  fit();
+}
+function pageName(id){
+  return id==="home"?t("首页"):pages.find(p=>p.id===id)?.name||"";
+}
+function pageEditor(source,duplicate=false,rename=false,link){
+  if(!canDraw()||(!rename&&pages.length>=15))return;
+  const box=dialog(rename?t("重命名页面"):duplicate?t("复制页面"):t("新建页面"));
+  const input=el("input",box);
+  input.maxLength=48;input.value=rename?pageName(source):duplicate?pageName(source).slice(0,44)+" · 2":t("页面")+" "+(pages.length+2);
+  input.id="page-name";
+  const submit=btn(box,t("确定"),()=>{
+    const name=input.value.trim();
+    if(!name||name.length>48||["home",...pages.map(p=>p.id)].some(k=>k!== (rename?source:null)&&pageName(k)===name))
+      return toast(t("请输入不重复的页面名称"));
+    $("modal").close();
+    const next=project();
+    if(rename){
+      pages.find(p=>p.id===source).name=name;changed();return;
+    }
+    const from=pageFor(next,source);
+    const page={id:id(),name,...structuredClone(layoutData(from))};
+    if(from.landscape)page.landscape=structuredClone(from.landscape);
+    if(!duplicate){page.layers=[];if(page.landscape)page.landscape.layers=[]}
+    for(const l of allLayers(page))if(l.target===source&&source!=="home")l.target=page.id;
+    if(link){link.target=page.id;if(link.action!=="dialog")link.action="open"}
+    (next.pages??=[]).push(page);showPage(page.id,next,true);
+  },"primary");
+  input.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)submit.click()};
+  input.select();
+}
+async function removePage(id){
+  if(!canDraw()||id==="home")return;
+  if(!await confirmAction(t("删除页面并解除指向它的链接？可撤销。")))return;
+  const next=project();
+  next.pages=next.pages.filter(p=>p.id!==id);
+  for(const l of [...allLayers(next),...clipboard]){
+    if(l.target===id){delete l.target;if(l.action!=="dialog")l.action="none"}
+  }
+  showPage(activePage===id?"home":activePage,next,true);
+}
+function pageList(){
+  const box=$("page-list");box.replaceChildren();
+  const heading=el("div",box,null,"row");
+  el("strong",heading,t("页面")+" · "+(pages.length+1));
+  if(canDraw()&&pages.length<15){
+    btn(heading,"＋",()=>pageEditor(activePage),"",t("新建页面")).id="new-page";
+    btn(heading,"⧉",()=>pageEditor(activePage,true),"",t("复制页面"));
+  }
+  const full=project();
+  for(const key of ["home",...pages.map(p=>p.id)]){
+    const row=el("div",box,null,"page-item"+(activePage===key?" active":""));
+    const links=[...new Set(allLayers(key==="home"?{...full,pages:[]}:pages.find(p=>p.id===key)).map(l=>l.target).filter(Boolean))];
+    const select=btn(row,(key==="home"?"⌂  ":"◇  ")+pageName(key),()=>showPage(key));
+    select.dataset.pageId=key;
+    if(links.length)el("small",select,"  → "+links.map(pageName).join(" · "));
+    if(canDraw()&&key!=="home"&&key===activePage){
+      btn(row,"✎",()=>pageEditor(key,false,true),"",t("重命名页面"));
+      btn(row,"×",()=>removePage(key),"",t("删除页面"));
+    }
+  }
 }
 function swapBoards(){
   const old=layoutData(doc);
@@ -75,6 +161,7 @@ function editOrientation(wide){
   $("device").selectedIndex=0;simulate(null);
 }
 function boardTabs(){
+  pageList();
   const pair=!!alternate;
   $("rotate").hidden=pair&&!preview;
   $("artboards").hidden=preview||(!editable&&!pair);
@@ -138,12 +225,12 @@ async function thumbnails(){
   await document.fonts.ready;
   for(const name of ["portrait","landscape"]){
     const wide=name==="landscape";
-    const board=horizontal(doc)===wide?doc:alternate||doc;
+    const home=project(),board=wide&&home.landscape?home.landscape:home;
     const scale=Math.min(1,576/Math.max(board.width,board.height));
     const c=document.createElement("canvas");
     c.width=Math.max(1,Math.round((wide?Math.max:Math.min)(board.width,board.height)*scale));
     c.height=Math.max(1,Math.round((wide?Math.min:Math.max)(board.width,board.height)*scale));
-    if(alternate&&c.width===c.height){if(wide)c.height--;else c.width--}
+    if(home.landscape&&c.width===c.height){if(wide)c.height--;else c.width--}
     draw(c.getContext("2d"),project(),{width:c.width,height:c.height,dpi:board.dpi*scale},now,media);
     for(const quality of [.9,.8,.65,.48]){
       result[name]=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",quality));
@@ -228,16 +315,16 @@ function updateSave() {
 function changed(refresh=true,affected=selection) {
   if(!editable)return;
   if(serialize()!==current){
-    history.push({value:current,ids:affected.slice(),wide:horizontal(doc)});if(history.length>60)history.shift();future=[];updateSave();
+    history.push({value:current,page:activePage,ids:affected.slice(),wide:horizontal(doc)});if(history.length>60)history.shift();future=[];updateSave();
   }
   if(refresh)refreshUI();else {layers();render()}
 }
 function travel(from,to) {
   if(!canDraw()||!from.length)return;
-  const {value,ids,wide}=from.pop();
-  to.push({value:current,ids,wide});
+  const {value,ids,wide,page}=from.pop();
+  to.push({value:current,ids,wide:horizontal(doc),page:activePage});
   const [title,body]=JSON.parse(value);$("title").value=title;
-  restore(body,wide);screen=doc;$("device").selectedIndex=0;
+  restore(body,wide,page);screen=doc;$("device").selectedIndex=0;
   selection=ids.filter(id=>doc.layers.some(l=>l.id===id));
   if(selection.length)side="props";
   updateSave();layout();boardTabs();layers();inspect();
@@ -247,7 +334,7 @@ function download(blob,ext) {
   a.href=URL.createObjectURL(blob);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
 function exportDesign(){
-  const refs=new Set([...doc.layers,...(alternate?.layers||[])].flatMap(l=>[l.asset,...fontRefs(l)]));
+  const refs=new Set(allLayers(project()).flatMap(l=>[l.asset,...fontRefs(l)]));
   const resources=Object.fromEntries(Object.entries(cfg.files).filter(([key])=>refs.has(key)));
   download(new Blob([JSON.stringify({...project(),resources},null,2)],{type:"application/json"}),"json");
 }
@@ -274,7 +361,11 @@ on("export",()=>{
   },"secondary");
   bundle.id="bundle";
   btn(actions,t("导出 JSON"),exportDesign,"secondary");
-  btn(actions,t("下载 PNG"),()=>{render();canvas.toBlob(blob=>blob&&download(blob,"png"))},"primary");
+  btn(actions,t("下载 PNG"),()=>{
+    const flat=document.createElement("canvas");flat.width=screen.width;flat.height=screen.height;
+    draw(flat.getContext("2d"),visibleBoard(),screen,previewTime(),media);
+    flat.toBlob(blob=>blob&&download(blob,"png"));
+  },"primary");
   for(const [hash,file] of Object.entries(cfg.files)){
     const link=el("a",el("p",box),file.label);link.download=file.label;link.href=cfg.base+"/media/"+hash;
   }
@@ -331,7 +422,7 @@ on("submit",()=>{
     try {
       if(summary.value!==(doc.description||"")){doc.description=summary.value;changed(false)}
       if(!await save())throw Error($("state").textContent);
-      const content=[...doc.layers,...(alternate?.layers||[])];
+      const content=allLayers(project());
       message.textContent=t("正在准备预览图…");
       await prepareArtwork(content);
       if(!$("modal").open||!send.isConnected)return;
@@ -538,11 +629,35 @@ for(const b of document.querySelectorAll("[data-section]"))b.onclick=()=>{
 function palette(){
   const parent=$("palette"),q=$("search").value.trim().toLowerCase();parent.replaceChildren();
   $("left").scrollTop=0;
+  if(category==="all"||category==="interactive"){
+    const controls=Object.entries(spec.controls).filter(([key,[tag,name]])=>("material "+tag+key+name+t(name)).toLowerCase().includes(q));
+    if(controls.length){
+      el("h3",parent,"Material · "+t("交互控件"));
+      const grid=el("div",parent,null,"blocks interactive-blocks");
+      for(const [key,[tag,name]] of controls){
+        const data={kind:"control",control:key},b=btn(grid,"",()=>add(data),"",t(name));
+        b.dataset.key="control-"+key;
+        const sample=el("div",b,null,"sample");sample.inert=true;
+        const item=el(tag,sample);
+        if(tag.endsWith("button"))item.textContent=t("确定");
+        if(key==="chip")item.label=t("今天");
+        if(key==="slider"){item.style.width="80px";item.value=55}
+        if(key==="checkbox")item.checked=true;
+        if(key==="switch")item.selected=true;
+        el("span",b,t(name));draggable(b,data);
+      }
+    }
+  }
+  if(["all","fields"].includes(category)&&("天气图标 weather qweather "+t("天气图标")).toLowerCase().includes(q)){
+    const data={kind:"weather"};
+    const b=btn(parent,"☀  "+t("天气图标")+" · QWeather",()=>add(data),"secondary");
+    b.dataset.key="weather";draggable(b,data);
+  }
   if(category!=="shapes")kits(parent,q);
   for(const [title,items] of Object.entries({"常用组件":Object.keys(paths).slice(0,6),"形状":Object.keys(paths).slice(6),...groups})){
     const section=groups[title]?"fields":title==="形状"?"shapes":"elements";
     if(category!=="all"&&category!==section)continue;
-    const arr=items.filter(key=>((names[key]||"")+key+title+t(names[key]||key)+t(title)).toLowerCase().includes(q));
+    const arr=items.filter(key=>((names[key]||"")+key+title+t(parseWeather(key)?.name||names[key]||key)+t(title)).toLowerCase().includes(q));
     if(!arr.length)continue;
     el("h3",parent,t(title));
     const box=el("div",parent,null,"blocks"+(groups[title]?" fields":""));
@@ -553,7 +668,7 @@ function palette(){
         const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 24 24");
         const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",paths[key]);svg.append(path);b.append(svg);
       }
-      el("span",b,t(names[key]||key));draggable(b,data);
+      el("span",b,t(parseWeather(key)?.name||names[key]||key));draggable(b,data);
     }
   }
   if(category==="shapes")kits(parent,q);
@@ -607,6 +722,12 @@ function makeLayer(data,point) {
     if(k==="text")l.text=t("双击编辑文字");
     if(k==="field"){l.field=field||"自定义";l.format=presets[l.field]||"{"+l.field+"}"}
   }
+  if(k==="control"){
+    if(!Object.hasOwn(spec.controls,data.control))return;
+    const [,name,w,h]=spec.controls[data.control];
+    Object.assign(l,{w,h,name:t(name),control:data.control,text:t(name),action:"none",initial:data.control==="slider"?50:0});
+  }
+  if(k==="weather")Object.assign(l,{w:64,h:64,weatherSource:"current",forecastIndex:1});
   if(k==="field"){
     if(groups["系统状态"].includes(field))l.overflow="shrink";
     Object.assign(l,measureTextLayer(l));
@@ -1108,6 +1229,7 @@ function paste(){
   const all=doc.layers.concat(copies);
   if(all.filter(l=>l.effect&&l.effect!=="none").length>12)return toast(t("背景材质上限 12 层"));
   if(all.filter(l=>l.kind==="video").length>3)return toast(t("视频上限 3 层"));
+  for(const l of copies)if(l.target&&!pageName(l.target)){delete l.target;if(l.action!=="dialog")l.action="none"}
   doc.layers.push(...copies);selection=copies.map(l=>l.id);clipboard=copies;changed();
 }
 
@@ -1132,8 +1254,9 @@ on("rotate",()=>{
   $("device").value="自定义";simulate(next);
 });
 on("now",()=>{$("time").value="";render()});
+on("flow-back",()=>flow.back());
 on("preview",()=>{
-  preview=!preview;
+  preview=!preview;flow.reset(preview?activePage:"home");
   document.body.classList.toggle("preview",preview);$("preview").textContent=preview?t("结束预览"):t("▷ 预览");
   if(alternate&&!preview){$("device").selectedIndex=0;simulate(null)}
   else{fit();refreshUI()}
@@ -1303,7 +1426,7 @@ function inspect(){
           }
         }
         if(["role","motion","overflow","speed","pause","gap","wrap"].includes(key)&&!["field","text"].includes(l.kind))continue;
-        if(key==="text"||key==="format"){
+        if((key==="text"||key==="format")&&l.kind!=="control"){
           if(l.kind!==layer.kind)continue;
           rebase(l,v);
         }
@@ -1405,14 +1528,72 @@ function inspect(){
       alignControls(box,run=>run(),items.length>1);
       if(items.length>1)el("small",box,t("多选对齐到所选范围，等距排列至少需要 3 个未锁定图层。"),"full");
     }
+    if(items.length===1&&["control","weather"].includes(k)){
+      const control=k==="control";
+      section(control?"Material · "+t(spec.controls[l.control][1]):t("天气图标"));
+      function choice(key,title,values,value,update){
+        const select=el("select",el("label",box,t(title),"full"));
+        select.dataset.prop=key;select.disabled=!canEdit;
+        for(const [code,name] of Object.entries(values))select.add(new Option(name,code));
+        select.value=value;
+        select.onchange=()=>{update(select.value);changed()};
+      }
+      const translate=obj=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,t(v)]));
+      if(control){
+        prop("text",t("控件标签"),"text","",0,0,true).maxLength=80;
+        if(["switch","checkbox","slider","chip"].includes(l.control)){
+          const slider=l.control==="slider";
+          const input=prop("initial",t(slider?"初始值":"初始选中"),slider?"number":"checkbox",0,0,100);
+          input.onchange=()=>{l.initial=slider?clamp(Math.round(+input.value),0,100):Number(input.checked);changed()};
+        }
+        choice("action","触发动作",translate(spec.actions),l.action,value=>{
+          l.action=value;delete l.target;
+          if(["open","replace"].includes(value))l.target=pages.find(p=>p.id!==activePage)?.id||"home";
+          if(["dialog","snackbar"].includes(value))l.message??=t("已完成");
+          if(value==="dialog"){l.headline??=t("提示");l.confirm??=t("确定")}
+        });
+        if(l.action==="dialog")prop("headline",t("弹窗标题"),"text","",0,0,true).maxLength=80;
+        if(["snackbar","dialog"].includes(l.action))prop("message",t("消息内容"),"textarea","",0,0,true).maxLength=200;
+        if(l.action==="dialog")prop("confirm",t("确认按钮"),"text","",0,0,true).maxLength=32;
+        if(["open","replace","dialog"].includes(l.action)){
+          const targets=Object.fromEntries(["home",...pages.map(p=>p.id)].map(key=>[key,pageName(key)]));
+          const dialog=l.action==="dialog";
+          choice("target",dialog?"确认后前往":"目标页面",dialog?{"":t("仅关闭"),...targets}:targets,l.target||"",
+            value=>{if(value)l.target=value;else delete l.target});
+          if(canEdit&&pages.length<15)btn(box,t("新建并链接页面"),()=>pageEditor(activePage,false,false,l),"secondary full");
+          if(l.target===activePage)el("small",box,t("请链接到其他页面。"),"full");
+        }
+        el("small",box,t("预览中可操作。交互控件始终显示在普通图层之上。"),"full");
+      }else{
+        choice("weatherSource","预报类型",translate(spec.sources),l.weatherSource,v=>{l.weatherSource=v;l.forecastIndex=1});
+        if(l.weatherSource!=="current"){
+          const hourly=l.weatherSource==="hourly";
+          choice("forecastIndex",hourly?"小时序号":"预报日序",Object.fromEntries(Array.from({length:hourly?24:7},(_,i)=>[i+1,i+1])),
+            l.forecastIndex,v=>l.forecastIndex=+v);
+        }
+      }
+    }
     if(["text","field","month","week","analog","progress"].includes(k)){
       section(t("文字与字段"));
       let source;
       if(k==="text")source=prop("text",t("文本内容"),"textarea","",0,0,true);
       if(k==="field"){
         source=prop("format",t("自定义格式"),"textarea","",0,0,true);
+        const weather=/^\{(逐日|逐时)(\d+)\.([^}]+)\}$/.exec(l.format||"");
+        if(weather&&parseWeather(l.format.slice(1,-1))){
+          const hourly=weather[1]==="逐时";
+          const seq=el("select",el("label",box,t(hourly?"小时序号":"预报日序"),"full"));
+          seq.disabled=!canEdit;seq.dataset.prop="forecastIndex";
+          for(let i=1;i<=(hourly?24:7);i++)seq.add(new Option(String(i),String(i)));
+          seq.value=weather[2];
+          seq.onchange=()=>{
+            const field=weather[1]+seq.value+"."+weather[3],value="{"+field+"}";
+            rebase(l,value);l.format=value;l.field=field;l.name=field;changed();
+          };
+        }
         const pick=el("select",box,null,"full");pick.add(new Option(t("插入动态字段…"),""));pick.disabled=!canEdit;
-        for(const n of Object.values(groups).flat())pick.add(new Option(t(n),n));
+        for(const [group,list] of Object.entries(groups))for(const n of list)
+          pick.add(new Option(parseWeather(n)?t(group)+" · "+t(parseWeather(n).name):t(n),n));
         pick.onchange=()=>{if(pick.value){l.format=((l.format||"")+(presets[pick.value]||"{"+pick.value+"}")).slice(0,200);changed()}};
         el("small",box,t("示例 HH:mm:ss · M月d日 EEEE · {宜}。点 ? 查看语法。"),"full");
       }
@@ -1558,7 +1739,9 @@ function inspect(){
       if(k==="month"||k==="week")el("small",box,t("不轮播时优先显示节日、节气，再依次使用农历、干支、月相、生肖。空字段自动跳过。"),"full");
     }
     section(t("外观"));
-    if(["image","video"].includes(k)){
+    if(k==="control"){
+      prop("fill",t("主题色"),"color",doc.accent);
+    }else if(["image","video"].includes(k)){
       prop("fit",t("缩放"),{cover:t("裁切"),contain:t("完整"),stretch:t("拉伸")},"cover",0,0,true);
       if(k==="image"&&canEdit)btn(box,t("恢复原始尺寸和比例"),()=>{
         const img=media.get(l.asset);
@@ -1581,6 +1764,7 @@ function inspect(){
       },"secondary");
       if(l.gradient&&l.effect!=="acrylic")prop("angle",t("渐变角度"),"number",0,-360,360);
     }
+    if(k!=="control"){
     if(["week","month","analog","progress"].includes(k))prop("accent",t("强调色"),"color",doc.accent);
 
     if(k==="polygon"||k==="star")prop("sides",t("边 / 角数"),"number",5,3,64);
@@ -1589,6 +1773,7 @@ function inspect(){
     if(!["line","arc","ring","path","material","status"].includes(k))prop("stroke",t("描边"),"color","#000000");
     if(k!=="material"&&k!=="status")prop("strokeWidth",t("线宽"),"number",0,0,128);
     prop("shadow",t("阴影"),"number",0,0,80);range("blur",t("图层高斯模糊"),0,0,64," dp");
+    }
     section(t("约束 · 画板选择锚点布局后生效"));
     prop("anchorX",t("水平"),{start:t("左"),center:t("居中"),end:t("右"),stretch:t("左右拉伸")},"center");
     prop("anchorY",t("垂直"),{start:t("顶"),center:t("居中"),end:t("底"),stretch:t("上下拉伸")},"center");
@@ -1680,6 +1865,8 @@ function render(){
   const ghost=insertion?.visible?insertion.layer:null;
   draw(ctx,ghost?{...board,layers:[...board.layers,ghost]}:board,screen,previewTime(),media,
     !!ghost||drag?.type==="move"||drag?.type==="resize");
+  flow.sync(ghost?{...board,layers:[...board.layers,ghost]}:board,screen,preview);
+  $("flow-back").hidden=!preview||!flow.canBack;
   $("engine").textContent=canvas.dataset.engine?t("增强折射 · ")+canvas.dataset.engine:"";
   // Keep editing marks in viewport pixels, independent of the export canvas.
   const density=Math.min(2,devicePixelRatio);
@@ -1775,7 +1962,7 @@ function resizeHandle(items,x,y){
   if(result)return {...result,b,cos,sin};
 }
 stage.onpointerdown=e=>{
-  if(e.button===2||drag)return;
+  if(e.button===2||drag||flow.host.contains(e.target))return;
   stage.setPointerCapture(e.pointerId);
   const [x,y]=coords(e),items=unlocked().filter(l=>!l.hidden);
   const area=frame(doc,screen);
@@ -1913,6 +2100,9 @@ stage.onpointerup=()=>{
   if(d.type!=="pan")changed();
 };
 window.onkeydown=e=>{
+  if(flow.modal)return;
+  if(preview&&e.key==="Escape"&&flow.back()){e.preventDefault();return}
+  if(preview&&flow.host.contains(e.target)&&e.key!=="Escape")return;
   if(insertion){if(e.key==="Escape")clearInsertion();return}
   if(drag){
     if(e.key==="Escape")cancelGesture();

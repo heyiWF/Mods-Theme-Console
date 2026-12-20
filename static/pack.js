@@ -1,3 +1,4 @@
+import spec from "./interaction-spec.js";
 import {validText,fontRefs} from "./typography.js";
 import {validElement} from "./elements.js";
 import {names,supportsSurface,allLayers} from "./render.js";
@@ -10,17 +11,28 @@ const types=new Set(["image/png","image/jpeg","image/webp","font/ttf","font/otf"
 const inRange=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
 function expect(test){if(!test)throw Error("设计文件损坏或超出预览限制")}
 function checkDocument(doc){
-  const needed=checkBoard(doc);
-  if("landscape" in doc){
-    const wide=doc.landscape;
-    const fields=["width","height","dpi","mode","background","accent","layers"];
-    expect(wide&&doc.width<doc.height&&wide.width>wide.height);
-    expect(Object.keys(wide).length===fields.length&&fields.every(k=>Object.hasOwn(wide,k)));
-    for(const digest of checkBoard({...doc,...wide}))needed.add(digest);
+  const pages=doc.pages??[];
+  expect(!("pages" in doc)||Array.isArray(doc.pages)&&pages.length<=15);
+  const ids=new Set(["home"]),fields=["width","height","dpi","mode","background","accent","layers"];
+  for(const p of pages){
+    expect(p&&typeof p.id==="string"&&/^[a-zA-Z0-9_-]{1,48}$/.test(p.id)&&!ids.has(p.id));
+    expect(typeof p.name==="string"&&p.name.length>0&&p.name.length<=48);
+    expect(fields.every(k=>Object.hasOwn(p,k))&&Object.keys(p).every(k=>[...fields,"id","name","landscape"].includes(k)));
+    ids.add(p.id);
+  }
+  const needed=new Set();
+  for(const page of [doc,...pages]){
+    for(const hash of checkBoard({...doc,...page},ids))needed.add(hash);
+    if("landscape" in page){
+      const wide=page.landscape;
+      expect(wide&&page.width<page.height&&wide.width>wide.height);
+      expect(Object.keys(wide).length===fields.length&&fields.every(k=>Object.hasOwn(wide,k)));
+      for(const hash of checkBoard({...doc,...wide},ids))needed.add(hash);
+    }
   }
   return needed;
 }
-function checkBoard(doc){
+function checkBoard(doc,targets){
   expect(doc && !("typography" in doc));
   expect(doc?.schema===1&&["fit","cover","stretch","adaptive"].includes(doc.mode));
   expect([doc.width,doc.height,doc.dpi].every(Number.isInteger)&&inRange(doc.dpi,72,960)
@@ -35,6 +47,17 @@ function checkBoard(doc){
     expect(l&&typeof l.kind==="string"&&typeof l.id==="string"&&!ids.has(l.id));
     expect(Object.hasOwn(names,l.kind)&&/^[a-zA-Z0-9_-]{1,48}$/.test(l.id));
     expect(validElement(l)&&validText(l));
+    if(l.kind==="control"){
+      expect(Object.hasOwn(spec.controls,l.control)&&Object.hasOwn(spec.actions,l.action));
+      expect(Number.isInteger(l.initial??0)&&inRange(l.initial??0,0,l.control==="slider"?100:1));
+      for(const [k,max] of [["text",80],["message",200],["headline",80],["confirm",32]])
+        if(k in l)expect(typeof l[k]==="string"&&l[k].length<=max);
+      if(["open","replace"].includes(l.action))expect(targets.has(l.target));
+      else if("target" in l)expect(l.action==="dialog"&&targets.has(l.target));
+    }else expect(!["action","control","target","headline","confirm","initial","message"].some(k=>k in l));
+    if(l.kind==="weather")expect(Object.hasOwn(spec.sources,l.weatherSource)&&Number.isInteger(l.forecastIndex)
+      &&inRange(l.forecastIndex,1,l.weatherSource==="hourly"?24:l.weatherSource==="current"?1:7));
+    else expect(!("weatherSource" in l||"forecastIndex" in l));
     if(l.kind==="material")expect(Object.hasOwn(components,l.component));
     for(const key of ["text","field","font","format","name"])if(key in l)expect(typeof l[key]==="string");
     for(const key of ["fill","stroke","gradient","ink","onColor","accent"])if(key in l)expect(validColor(l[key]));

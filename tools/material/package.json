@@ -1,0 +1,8 @@
+{
+	"dependencies": {
+		"@material/web": "2.5.0",
+		"@material/snackbar": "14.0.0",
+		"qweather-icons": "1.8.0",
+		"esbuild": "0.25.12"
+	}
+}

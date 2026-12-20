@@ -1,4 +1,5 @@
 // Ranges use UTF-16 offsets, like selectionStart. Field tokens expand as a unit.
+import {parseWeather} from "./weather.js";
 import {format, tokens, presets} from "./fields.js";
 
 export const fonts=["sans-serif","serif","monospace","Arial","Verdana","Georgia","Courier New","Microsoft YaHei","KaiTi","SimSun"];
@@ -6,6 +7,16 @@ export const roles={auto:"自动识别",time:"时间文字",date:"日期文字",
 export const motions={inherit:"跟随客户端",none:"无",fade:"淡入淡出",slide_up:"上滑",slide_down:"下滑",slide_right:"右滑",scale:"缩放",flip:"翻转",scan:"扫描"};
 export const overflows={auto:"自动 · 长字段滚动",marquee:"溢出时滚动",wrap:"自动换行",shrink:"压缩至框内",ellipsis:"省略号"};
 export const textSource=l=>l.kind==="field"?l.format??presets[l.field]??"{"+l.field+"}":l.text||"";
+export function weatherNeeds(l){
+  if(l.kind==="weather")return [l.weatherSource==="current"?"current":l.weatherSource==="hourly"?"hourly":"daily"];
+  const needed=[];
+  if(l.kind==="field")for(const [token] of textSource(l).matchAll(tokens)){
+    if(!token.startsWith("{"))continue;
+    const spec=parseWeather(token.slice(1,-1));
+    if(spec)needed.push(({实况:"current",逐日:"daily",逐时:"hourly"})[spec.group]);
+  }
+  return needed;
+}
 export function usesDeviceStatus(l,networkOnly=false){
   if(l.kind==="status")return !networkOnly||l.indicator!=="battery";
   if(l.kind!=="field")return false;

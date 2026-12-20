@@ -17,7 +17,7 @@ KINDS = {"clock": "时钟", "calendar": "日历", "pro": "日历 Pro"}
 STATUS = {"draft": "草稿", "shared": "已共享", "pending": "已提交", "adopted": "已采纳", "rejected": "已驳回"}
 SHAPES = set("rect ellipse line polygon star triangle heart diamond arrow arc ring cross tag bubble wave path".split())
 SURFACE_SHAPES = (SHAPES - {"line", "arc", "ring", "path"}) | {"motif"}
-ELEMENTS = SHAPES | set("status text field analog month week image video progress motif material".split())
+ELEMENTS = SHAPES | set("weather control status text field analog month week image video progress motif material".split())
 MEDIA_LIMIT = 80 * 1024 * 1024
 LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
@@ -32,6 +32,12 @@ SPEC = json.loads((Path(__file__).parent / "static" / "element-spec.js").read_te
     encoding="utf-8").removeprefix("export default "))
 EXTRA = {key for group in SPEC.values() for key in group}
 LAYER_KEYS.update(EXTRA)
+INTERACTION = json.loads((Path(__file__).parent / "static" / "interaction-spec.js").read_text(
+    encoding="utf-8").removeprefix("export default "))
+CONTROL = {"control","action","target","message","headline","confirm","initial"}
+WEATHER = {"weatherSource","forecastIndex"}
+LAYER_KEYS.update(CONTROL | WEATHER)
+LAYOUT = {"width","height","dpi","mode","background","accent","layers"}
 
 
 def validate_element(layer):
@@ -171,9 +177,10 @@ def validate_text(layer):
 
 
 def layers_of(doc):
-    yield from doc["layers"]
-    if "landscape" in doc:
-        yield from doc["landscape"]["layers"]
+    for page in [doc, *doc.get("pages", [])]:
+        yield from page["layers"]
+        if "landscape" in page:
+            yield from page["landscape"]["layers"]
 
 
 def references(doc):
@@ -183,7 +190,24 @@ def references(doc):
 
 def validate(doc):
     require(isinstance(doc, dict))
-    main = {k:v for k,v in doc.items() if k != "landscape"}
+    pages = doc.get("pages", [])
+    require(isinstance(pages, list) and len(pages) <= 15, "最多 16 个页面")
+    require(len(snapshots.encoded(doc)) <= 512 * 1024, "画板描述超过 512 KiB")
+    main = {k:v for k,v in doc.items() if k not in ("pages","landscape")}
+    validate_layout(main, doc)
+    ids = {"home"}
+    for page in pages:
+        require(isinstance(page, dict) and set(page) - {"id","name","landscape"} == LAYOUT)
+        require(isinstance(page.get("id"),str) and re.fullmatch("[a-zA-Z0-9_-]{1,48}",page["id"])
+                and page["id"] not in ids and isinstance(page.get("name"),str) and 1<=len(page["name"])<=48)
+        ids.add(page["id"])
+        validate_layout({**main, **{k:page[k] for k in LAYOUT}}, page)
+    for layer in layers_of(doc):
+        if "target" in layer:
+            require(layer["target"] in ids, "目标页面不存在")
+
+
+def validate_layout(main, doc):
     validate_board(main)
     if "landscape" in doc:
         wide = doc["landscape"]
@@ -191,7 +215,6 @@ def validate(doc):
             "width", "height", "dpi", "mode", "background", "accent", "layers"})
         validate_board({**main, **wide})
         require(main["width"] < main["height"] and wide["width"] > wide["height"], "请检查横竖画板方向")
-        require(len(snapshots.encoded(doc)) <= 512 * 1024, "画板描述超过 512 KiB")
 
 
 def validate_board(doc):
@@ -212,6 +235,23 @@ def validate_board(doc):
         require(layer["kind"] in ELEMENTS and re.fullmatch("[a-zA-Z0-9_-]{1,48}", layer["id"]))
         require(layer["id"] not in seen, "重复的图层编号")
         seen.add(layer["id"])
+        if layer["kind"] == "control":
+            require(layer.get("control") in INTERACTION["controls"] and layer.get("action") in INTERACTION["actions"])
+            require(type(layer.get("initial",0)) is int and 0<=layer.get("initial",0)<=(100 if layer["control"]=="slider" else 1))
+            for key, limit in (("text",80),("message",200),("headline",80),("confirm",32)):
+                require(isinstance(layer.get(key,""),str) and len(layer.get(key,"")) <= limit)
+            if layer["action"] in ("open","replace"):
+                require(isinstance(layer.get("target"),str))
+            elif "target" in layer:
+                require(layer["action"]=="dialog" and isinstance(layer["target"],str))
+        else:
+            require(not CONTROL.intersection(layer))
+        if layer["kind"] == "weather":
+            source = layer.get("weatherSource")
+            require(source in INTERACTION["sources"] and type(layer.get("forecastIndex")) is int
+                    and 1<=layer["forecastIndex"]<=(24 if source=="hourly" else 1 if source=="current" else 7))
+        else:
+            require(not WEATHER.intersection(layer))
         validate_style(layer)
         validate_element(layer)
         validate_text(layer)

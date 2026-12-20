@@ -1,5 +1,6 @@
 import {draw,layoutFor,allLayers,outside} from "./render.js";
-import {usesDeviceStatus} from "./typography.js";
+import {Interactions,pageFor} from "./interactions.js";
+import {usesDeviceStatus,weatherNeeds} from "./typography.js";
 import {catalog,starter} from "./templates.js";
 import {unpack} from "./pack.js";
 
@@ -16,9 +17,26 @@ choices.setAttribute("aria-label",t("模板","Template"));
 if(!embedded)import("./controls.js");
 $("pick").firstElementChild.textContent=t("打开文件","Open");
 let doc,media=new Map(),screen,device=false,hold=null,stamp=0,busy=false;
+const flow=new Interactions(canvas,()=>{sync();paint()},embedded);
+const current=()=>pageFor(doc,flow.page);
+flow.previous=id=>{
+  const prior=document.createElement("canvas");
+  prior.width=screen.width;prior.height=screen.height;prior.dataset.live="";
+  const board=pageFor(doc,id);
+  draw(prior.getContext("2d"),board,screen,hold||new Date(),media,false,snapshot());
+  return {board,canvas:prior};
+};
+if(embedded)window.studioBack=(phase,value,edge)=>{
+  if(phase==="progress")flow.progress(value,edge);
+  else if(phase==="cancel")flow.cancel();
+  else if(phase==="commit")flow.back();
+};
+window.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&!flow.modal&&flow.back())event.preventDefault();
+});
 let cleanup=()=>{},notice="";
 function resize(){
-  const box=canvas.parentElement;
+  const box=canvas.parentElement.parentElement;
   const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight);
   // The controls reduce the available preview area, not the device aspect ratio.
   const original=layoutFor(doc,{width:w,height:h});
@@ -32,6 +50,7 @@ function resize(){
   screen={width:canvas.width,height:canvas.height,dpi:source.dpi*scale};
   const fit=Math.min(w/canvas.width,h/canvas.height);
   canvas.style.width=canvas.width*fit+"px";canvas.style.height=canvas.height*fit+"px";
+  Object.assign(canvas.parentElement.style,{width:canvas.style.width,height:canvas.style.height});
   $("layout").textContent=device?t("原画板","Artboard"):t("设备比例","Device");
   canvas.dataset.orientation=doc.landscape&&screen.width>screen.height?"landscape":"primary";
   sync();paint();
@@ -51,17 +70,43 @@ async function refreshStatus(){
   finally{reading=false;nextRead=requested===statusUrl?performance.now()+2000:0}
   if(!hold&&!document.hidden&&doc&&JSON.stringify(previous)!==JSON.stringify(status))paint();
 }
+let weather,weatherUrl="",retry=0,requestId=0,pending=false;
+function snapshot(){return embedded?{...status,weather}:undefined}
+function invalidate(){
+  requestId++;pending=false;weather=undefined;retry=0;
+}
+flow.cityChanged=()=>{invalidate();paint()};
+async function refreshWeather(){
+  if(!weatherUrl||pending||document.hidden||performance.now()<retry)return;
+  const token=++requestId;
+  pending=true;
+  try{
+    const response=await fetch(weatherUrl,{cache:"no-store"});
+    const next=await response.json();
+    if(token===requestId)weather=next;
+  }catch{if(token===requestId)weather={error:t("天气不可用","Weather unavailable")}}
+  finally{
+    if(token===requestId){
+      pending=false;retry=performance.now()+(weather?.error?60000:300000);
+      if(doc&&!document.hidden)paint();
+    }
+  }
+}
 function paint(){
-  refreshStatus();
+  refreshStatus();refreshWeather();
   delete canvas.dataset.engine;
-  draw(ctx,doc,screen,hold||new Date(),media,false,status);
+  draw(ctx,current(),screen,hold||new Date(),media,false,snapshot());
+  flow.sync(layoutFor(current(),screen),screen,true,weather);
   $("freeze").textContent=hold?t("实时","Live"):t("定格","Freeze");
   if(!busy)$("info").textContent=notice || screen.width+" × "+screen.height+" · "+(canvas.dataset.engine||"Canvas 2D");
 }
 function sync(){
   if(!doc)return;
-  const board=layoutFor(doc,screen);
+  const board=layoutFor(current(),screen);
   if(embedded){
+    const needs=[...new Set(board.layers.filter(l=>!l.hidden&&l.opacity!==0&&!outside(l,board)).flatMap(weatherNeeds))].sort();
+    const next=needs.length?"./weather.json?lang="+board.locale+"&parts="+needs.join(","):"";
+    if(next!==weatherUrl){weatherUrl=next;invalidate()}
     const indicators=board.layers.filter(l=>!l.hidden&&usesDeviceStatus(l)&&!outside(l,board));
     const url=!indicators.length?null:indicators.some(l=>usesDeviceStatus(l,true))?"./status.json":"./status.json?battery";
     if(url!==statusUrl){statusUrl=url;nextRead=0}
@@ -73,7 +118,7 @@ function sync(){
 }
 function show(next,items=new Map(),dispose=()=>{}){
   const previous=[doc,media,cleanup];
-  doc=next;media=items;notice="";
+  flow.reset();doc=next;media=items;notice="";
   try{resize()}catch(error){
     [doc,media]=previous;
     if(doc)resize();
@@ -204,7 +249,7 @@ else pick();
 new ResizeObserver(()=>{if(doc)resize()}).observe(canvas.parentElement);
 function tick(now){
   if(doc&&!hold&&!busy&&!document.hidden){
-    const board=layoutFor(doc,screen);
+    const board=layoutFor(current(),screen);
     const moving=canvas.dataset.textMoving||board.layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS"))&&!outside(l,board));
     if(now-stamp>(moving?50:500)){
       paint();stamp=now;

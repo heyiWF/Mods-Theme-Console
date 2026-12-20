@@ -82,6 +82,37 @@ class WorkshopTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, snapshots.DAMAGED):
                 snapshots.load(db, p)
 
+    def test_interactive_samples(self):
+        from pathlib import Path
+        from workshop import validate
+        for name in ("weather-clock.mods", "weather-pro.mods"):
+            package = (Path(__file__).parent / "docs" / name).read_bytes()
+            self.assertEqual(package[:8], b"MODS/1\r\n")
+            self.assertEqual(int.from_bytes(package[8:12], "little"), len(package)-12)
+            validate(json.loads(package[12:])["doc"])
+
+    def test_interactive_pages_and_forecasts(self):
+        button = dict(id="go", kind="control", control="filled", text="Weather", x=12, y=12, w=132, h=48,
+                      action="dialog", headline="Forecast", message="Open forecast?", target="forecast")
+        icon = dict(id="sun", kind="weather", weatherSource="hourly", forecastIndex=24, x=0, y=0, w=48, h=48)
+        wide = dict(width=800, height=360, dpi=160, mode="fit", background="#111111", accent="#eeeeee",
+                    layers=[dict(button, action="open", target="home")])
+        page = dict(wide, width=360, height=800, layers=[icon], id="forecast", name="预报", landscape=wide)
+        for patch in (dict(control="custom"),dict(action="script"),dict(target="unknown"),
+                      dict(target="https://example.org"),dict(action="back"),dict(message="x"*201)):
+            self.assertEqual(self.save(1,layers=[dict(button,**patch)],pages=[page]).status_code,400)
+        for pages in ([page,page], [dict(page,pages=[])], [dict(page,id="home")],
+                      [dict(page,layers=[dict(icon,forecastIndex=25)])],
+                      [dict(page,landscape=dict(wide,layers=[dict(icon,weatherSource="daytime",forecastIndex=8)]))],
+                      [dict(page,layers=[dict(icon,kind="image",asset="f"*64)])]):
+            self.assertEqual(self.save(1,layers=[button],pages=pages).status_code,400)
+        self.assertEqual(self.save(1,layers=[button],pages=[page]).json["rev"],2)
+        self.assertEqual(self.post(self.path+"/save",title="预报",rev="2",
+                         patch=json.dumps([[["pages",0,"layers",0,"forecastIndex"],7]])).json["rev"],3)
+        restored = self.client.get(self.path+"/thumbnail").json["doc"]
+        self.assertEqual(restored["layers"][0]["target"],"forecast")
+        self.assertEqual(restored["pages"][0]["layers"][0]["forecastIndex"],7)
+
     def test_dual_layout_validation(self):
         wide = dict(width=2400,height=1080,mode="fit",dpi=320,background="#000000",accent="#ffffff",
                     layers=self.doc["layers"])

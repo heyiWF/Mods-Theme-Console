@@ -17,6 +17,19 @@ header{grid-column:1/-1;background:#1b1d2b;color:#eeeefa;padding:0 15px;gap:8px}
 #state.bad,.danger{color:#e35263}#state.bad{cursor:pointer;color:#ffc1ba}
 .flex{flex:1}#share{border-color:#656579}#undo,#redo{font-size:19px;padding-block:0}
 aside{overflow:auto;background:white;z-index:1;scrollbar-width:thin}
+#left>#page-list{padding:10px 12px;border-bottom:1px solid var(--line);display:grid;gap:4px}
+#page-list .row>strong{flex:1;font-size:12px}
+#page-list .row button{flex:0 0 32px;padding:4px 7px;min-width:24px}
+#page-list .page-item{display:flex;align-items:center;gap:2px;border-radius:10px;padding:2px}
+#page-list .page-item button{background:transparent;padding:6px;font-size:12px}
+#page-list .page-item button:first-child{text-align:left;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#page-list .page-item.active{background:color-mix(in srgb,var(--brand) 15%,transparent)}
+#page-list .page-item.active button:first-child{font-weight:700}
+#page-list small{color:var(--muted)}
+#palette .interactive-blocks{grid-template-columns:repeat(2,minmax(0,1fr))}
+.interactive-blocks button{overflow:hidden;min-height:68px}
+.interactive-blocks .sample{height:34px;display:grid;place-items:center;pointer-events:none}
+.interactive-blocks .sample>*{transform:scale(.73);--md-sys-color-primary:#6852cb;font-family:system-ui}
 #left{border-right:1px solid var(--line)}#right{border-left:1px solid var(--line)}
 nav{background:white;position:sticky;top:0;height:49px;padding:0 10px;z-index:1;border-bottom:1px solid var(--line)}
 nav button{flex:1;color:var(--muted)}nav button.active{background:none;color:#4331b9;box-shadow:0 2px var(--brand);border-radius:0;height:100%}
