@@ -6,9 +6,10 @@ import {values} from "./fields.js";
 import {glass} from "./glass.js";
 import {weatherIcon} from "./weather.js";
 import {drawComponent} from "./material.js";
+import {paintAgenda} from "./agenda.js";
 
 export const names = {
-  control:"交互控件",weather:"天气图标",status:"系统状态",motif:"Material 形状",material:"旧版静态图层",
+  agenda:"日程列表",control:"交互控件",weather:"天气图标",status:"系统状态",motif:"Material 形状",material:"旧版静态图层",
   text:"文本", field:"自定义", analog:"表盘",month:"月历",week:"周历",progress:"时间进度",
   rect:"矩形",ellipse:"椭圆",triangle:"三角形",diamond:"菱形",polygon:"多边形",star:"星形",
   line:"线条",arrow:"箭头",ring:"圆环",arc:"圆弧",heart:"心形",cross:"十字",tag:"标签",bubble:"气泡",wave:"波浪",
@@ -175,11 +176,21 @@ export function outside(l,board){
     Math.abs(x*u+y*v)*2>=l.w+w*c+h*s||Math.abs(y*u-x*v)*2>=l.h+w*s+h*c;
 }
 
-export function draw(c,doc,screen,now,media,interactive=false,status) {
+// A relative 500 ms timer drifts against wall time and can miss an entire
+// half-cycle. Wake on the first animation frame across the absolute boundary.
+export function frameDue(canvas,now,last,moving){
+  const next=+canvas.dataset.nextBlink;
+  if(!next)return now-last>=(moving?50:500);
+  const left=next-Date.now();
+  return left<=0||left>1000||now-last>=(moving?50:1000);
+}
+
+export function draw(c,doc,screen,now,media,interactive=false,status,session,live=false) {
   doc=layoutFor(doc,screen);
   c.save();
   try {
     delete c.canvas.dataset.textMoving;
+    delete c.canvas.dataset.nextBlink;
     c.resetTransform();
     c.fillStyle=doc.background;c.fillRect(0,0,screen.width,screen.height);
     c.scale(screen.dpi/160,screen.dpi/160);
@@ -187,11 +198,11 @@ export function draw(c,doc,screen,now,media,interactive=false,status) {
       const {x,y,w,h}=frame(doc,screen);
       c.beginPath();c.rect(x,y,w,h);c.clip();
     }
-    paintLayers(c,doc,screen,now,media,interactive,status);
+    paintLayers(c,doc,screen,now,media,interactive,status,session,live);
   } finally {c.restore()}
 }
 
-function paintLayers(c,doc,screen,now,media,interactive,status) {
+function paintLayers(c,doc,screen,now,media,interactive,status,session,live) {
   let fields;
   try {fields=values(now,doc.locale,status)} catch {fields={}}
   // A cache key describes the actual pixels behind a lens, including loaded
@@ -202,10 +213,11 @@ function paintLayers(c,doc,screen,now,media,interactive,status) {
   for(const [index,layer] of doc.layers.entries()) {
     if(layer.hidden||outside(layer,doc))continue;
     const l=adapt(layer,doc,screen),{w,h,kind:k}=l;
+    const view=session?.(layer,now);
     if(l.bind&&l.bind!=="manual")l.value=boundValue(l.bind,now);
     const value=l.text;
     if(stamp&&index<=lastLens){
-      if(k==="weather"||k==="video"||k==="analog"||k==="field"||k==="text"&&l.overflow==="marquee")stamp="";
+      if(view||k==="weather"||k==="video"||k==="analog"||k==="field"||k==="text"&&l.overflow==="marquee")stamp="";
       else {
         const tick=k==="status"?statusKey(l,status===undefined?sampleStatus:status):k==="week"||k==="month"?(l.rotateFields?Math.floor(+now/1000):now.toDateString()):k==="progress"?Math.floor(+now/1000):null;
         stamp+=JSON.stringify([l,value,tick,media.get(l.asset)?.naturalWidth,media.get(l.font)?.status]);
@@ -242,10 +254,13 @@ function paintLayers(c,doc,screen,now,media,interactive,status) {
       if(k==="material"){drawComponent(c,l);continue}
       const face=l.font==="StudioOverride"||fonts.includes(l.font)?l.font:l.font?"asset"+l.font:"sans-serif";
       const family=face+", sans-serif";
+      if(k==="agenda"){paintAgenda(c,l,family,view?.items);continue}
       if(["status","analog","month","week","progress"].includes(k)||
-          (k==="motif"&&!isMaterialShape(l.motif)&&(!l.effect||l.effect==="none"))){paintElement(c,l,now,doc.locale,family,status);continue}
+          (k==="motif"&&!isMaterialShape(l.motif)&&(!l.effect||l.effect==="none"))){paintElement(c,l,now,doc.locale,family,status,view);continue}
       if(["text","field"].includes(k)){
-        paintText(c,layer,l,fields,now,doc.typography?.[roleOf(l)]);
+        let data=fields;
+        if(view?.selected)try{data=values(view.date,doc.locale,status)}catch{/* Keep unrelated layers live. */}
+        paintText(c,layer,l,data,now,doc.typography?.[roleOf(l)],live);
         continue;
       }
       l.radius=(l.radius||0)*scale;

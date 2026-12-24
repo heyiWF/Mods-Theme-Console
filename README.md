@@ -12,6 +12,8 @@
 
 ## 开发者工作台
 
+[交互日历和主题专属设置](docs/studio-interactive.md) 涵盖日程向导、独立图层、横滑翻页、网页动作以及 Tyme-Enhanced 离线扩展。直接试用 [ClockMods 时钟](docs/planner-clock.mods)、[ClockMods 日历](docs/planner-calendar.mods) 或 [CalendarMods Pro](docs/planner-pro.mods) 的预览包。
+
 开发者可用 12 套画板模板、67 款预设、动态历法与天气字段、Material 交互控件和多媒体设计多页面主题。竖屏和横屏可以分别排版，使用网格吸附、像素标尺、格式刷和设备预设检查效果。浏览器只上传变化的属性或必要的完整文档，服务端用压缩增量和校验摘要保存工作稿。投稿后，运营可以并排查看两个方向的商店缩略图，并打开对应的只读设计快照。
 
 ![横屏编辑与像素标尺](docs/guide-boards.png)

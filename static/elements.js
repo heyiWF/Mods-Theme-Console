@@ -2,6 +2,7 @@ import {paintStatus,sampleStatus} from "./status.js";
 import {outlines} from "./material-shapes.js";
 import spec from "./element-spec.js";
 import {SolarDay} from "./tyme.mjs";
+import {civilKey,gridGeometry,paintTitle,titleGeometry,weekdayNames} from "./calendar.js";
 
 export const settings = kind=>({...((kind==="month"||kind==="week")?spec["month week"]:{}),...spec[kind]});
 export function fallback(rule,l) {
@@ -11,12 +12,13 @@ export function fallback(rule,l) {
 export function validElement(l){
   const rules=settings(l.kind);
   if(l.weekStart!==undefined&&![0,1,6].includes(l.weekStart))return false;
-  if(["petals","interval","segments"].some(key=>key in l&&!Number.isInteger(l[key])))return false;
+  if(["petals","interval","segments","agendaRows"].some(key=>key in l&&!Number.isInteger(l[key])))return false;
   for(const [k,x] of Object.entries(l)){
     if(!Object.values(spec).some(group=>Object.hasOwn(group,k)))continue;
     if(!Object.hasOwn(rules,k))return false;
     const [,type,upper]=rules[k];
     if(typeof type==="number"?!(Number.isFinite(x)&&x>=type&&x<=upper):
+       type==="text"?typeof x!=="string"||x.length>upper:
        type==="color"?!/^#[a-fA-F0-9]{6}$/.test(x):type==="bool"?typeof x!=="boolean":
        typeof x!=="string"||!Object.hasOwn(type,x))return false;
   }
@@ -172,32 +174,45 @@ function details(d,l,t){
   return lines.length?lines[l.rotateFields?Math.floor(t.getTime()/1000/l.interval)%lines.length:0]:"";
 }
 
-function calendar(c,l,t,locale,family){
-  const month=l.kind==="month",vertical=!month&&l.direction==="vertical";
-  const first=l.weekStart??1,y=t.getFullYear(),m=t.getMonth(),today=t.getDate();
-  const start=((month?new Date(y,m,1).getDay():t.getDay())+7-first)%7;
-  const days=new Date(y,m+1,0).getDate(),rows=month?(l.compact?Math.ceil((start+days)/7):6):1;
-  const scale=Math.min(l.sx,l.sy),header=l.weekdays?(vertical?l.w*.27:l.h/(rows+1)*(month?.86:.72)):0;
-  const w=vertical?l.w-header:l.w/7,h=vertical?l.h/7:(l.h-header)/rows;
+function calendar(c,l,t,locale,family,view){
+  const anchor=view?.date||t,offset=(view?.offset||0)*l.w,top=titleGeometry(l).height;
+  paintTitle(c,l,anchor,locale,family);
+  c.translate(0,top);c.beginPath();c.rect(0,0,l.w,l.h-top);c.clip();
+  c.translate(offset,0);
+  grid(c,l,anchor,t,locale,family,view?.selected);
+  if(offset&&view.neighbour){
+    c.translate(-Math.sign(offset)*l.w,0);
+    grid(c,l,view.neighbour,t,locale,family,true);
+  }
+}
+
+function grid(c,l,anchor,t,locale,family,selected){
+  const {month,vertical,first,y,m,days,rows,header,w,h,base}=gridGeometry(l,anchor);
+  const today=civilKey(t),chosen=selected?civilKey(anchor):today;
+  const scale=Math.min(l.sx,l.sy);
   const size=Math.min((l.size||14)*scale,h*.73),detail=Math.min(l.detailSize*scale,h*.37);
   const font=px=>(l.weight||500)+" "+px+"px "+family;
   c.textAlign="center";c.textBaseline="middle";
   if(header){
     c.font=font(Math.min(size*.83,header*.76));c.fillStyle=l.fill;
     for(let i=0;i<7;i++){
-      const label=new Date(2024,8,1+first+i).toLocaleDateString(locale,{weekday:locale.startsWith("zh")?"narrow":"short"});
+      const label=weekdayNames(locale,first)[i];
       c.fillText(label,vertical?header/2:(i+.5)*w,vertical?(i+.5)*h:header/2,vertical?header*.9:w*.9);
     }
   }
   for(let i=0;i<rows*7;i++){
-    const day=(month?1:today)+i-start,adjacent=month&&(day<1||day>days);
+    const day=base+i,adjacent=month&&(day<1||day>days);
     if(adjacent&&!l.adjacent)continue;
-    const d=new Date(y,m,day),active=day===today,sub=details(d,l,t);
+    const d=new Date(y,m,day),key=civilKey(d),active=key===today,sub=details(d,l,t);
     const x=vertical?header+w/2:(i%7+.5)*w,cy=vertical?(i+.5)*h:header+(Math.floor(i/7)+.5)*h;
     const gap=Math.min(Math.min(w,h)*.36,l.cellGap*scale),r=Math.max(.1,Math.min(w,h)/2-gap);
     const solid=active&&["squircle","circle"].includes(l.todayMark);
     c.save();
     if(adjacent)c.globalAlpha*=.34;
+    if(!active&&key===chosen){
+      c.lineWidth=Math.max(1,r*.08);c.strokeStyle=l.accent;
+      c.beginPath();c.roundRect(x-w/2+gap,cy-h/2+gap,w-gap*2,h-gap*2,r*.55);c.stroke();
+    }
     if(active){
       c.strokeStyle=c.fillStyle=l.accent;c.lineWidth=Math.max(1,r*.09);
       if(l.todayMark==="squircle"){c.beginPath();c.roundRect(x-w/2+gap,cy-h/2+gap,w-gap*2,h-gap*2,r*.57);c.fill()}
@@ -281,12 +296,12 @@ function progress(c,l,t,family){
   }
 }
 
-export function paintElement(c,l,now,locale,family,status=sampleStatus){
+export function paintElement(c,l,now,locale,family,status=sampleStatus,view){
   for(const [key,rule] of Object.entries(settings(l.kind)))l[key]??=fallback(rule,l);
   c.save();c.beginPath();c.rect(0,0,l.w,l.h);c.clip();
   if(l.kind==="status")paintStatus(c,l,status);
   else if(l.kind==="analog")dial(c,l,now,family);
-  else if(l.kind==="month"||l.kind==="week")calendar(c,l,now,locale,family);
+  else if(l.kind==="month"||l.kind==="week")calendar(c,l,now,locale,family,view);
   else if(l.kind==="progress")progress(c,l,now,family);
   else{
     const ripples=l.motif==="ripple";

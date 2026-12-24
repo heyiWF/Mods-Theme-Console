@@ -1,4 +1,5 @@
 import {SolarDay, SolarTime} from "./tyme.mjs";
+import {tymeText} from "./tyme-fields.js";
 import {weatherGroups,weatherText,sampleWeather} from "./weather.js";
 import {statusFields} from "./status.js";
 
@@ -15,7 +16,12 @@ export const groups = {
   "黄历与天象":"宜 忌 时宜 时忌 值日 十二神 九星 月将 吉神凶煞 二十八宿 六曜 小六壬 胎神 彭祖百忌 纳音 喜神 财神 福神 冲煞".split(" "),
   "更多历法":"回历 藏历 三伏 数九 梅雨 儒略日 年内日序 今日进度".split(" ")
 };
-let dayKey, hourKey, daily, hourly;
+// A live clock and one or more selected dates can share the same frame.
+const dayValues=new Map(),hourValues=new Map();
+function remember(map,key,value){
+  if(map.size>=16)map.delete(map.keys().next().value);
+  map.set(key,value);
+}
 const text = x => x == null ? "" : Array.isArray(x) ? x.map(text).join("  ") : String(x);
 const digits = "零一二三四五六七八九";
 const cn = n => n<10 ? digits[n] : (n<20?"":digits[Math.floor(n/10)])+"十"+(n%10?digits[n%10]:"");
@@ -25,14 +31,16 @@ export function values(date, locale, status) {
   const y=date.getFullYear(), m=date.getMonth()+1, d=date.getDate(), h=date.getHours();
   const hour=h%12||12, min=date.getMinutes(), sec=date.getSeconds();
   const key=[y,m,d,locale].join("-");
-  if(dayKey!==key) {
+  const hourKey=key+"-"+h;
+  let daily=dayValues.get(key),hourly=hourValues.get(hourKey);
+  if(!daily) {
     const s=SolarDay.fromYmd(y,m,d), l=s.getLunarDay(), cycle=l.getSixtyCycle();
     const month=l.getLunarMonth().getName(), en=locale==="en-US", ko=locale==="ko-KR";
     const local=(type,style)=>date.toLocaleDateString(locale,{[type]:style});
     const year=zero=>en||ko?y:String(y).replace(/\d/g,n=>n==="0"?zero:digits[n]);
     const branch=cycle.getEarthBranch(), stem=cycle.getHeavenStem();
     daily={
-      yyyy:y,yy:pad(y%100),YYY:year("〇"),YYYY:year("零"),M:m,MM:pad(m),
+      tymeDay:s,yyyy:y,yy:pad(y%100),YYY:year("〇"),YYYY:year("零"),M:m,MM:pad(m),
       MMM:locale.startsWith("zh")?cn(m):local("month","short"),
       MMMM:locale.startsWith("zh")?cn(m):local("month","long"),
       完整月份:locale.startsWith("zh")?cn(m)+"月":local("month","long"),
@@ -50,15 +58,15 @@ export function values(date, locale, status) {
       彭祖百忌:text(cycle.getPengZu()),纳音:text(cycle.getSound()),喜神:text(stem.getJoyDirection()),
       财神:text(stem.getWealthDirection()),福神:text(stem.getMascotDirection()),
       冲煞:"冲"+branch.getOpposite().getZodiac()+" 煞"+branch.getOminous(),
-      回历:text(s.getHijriDay()),藏历:text(s.getRabByungDay()),三伏:text(s.getDogDay()),数九:text(s.getNineDay()),
+      回历:text(s.getHijriDay()),藏历:tymeText("Tyme.藏历.全称",s),三伏:text(s.getDogDay()),数九:text(s.getNineDay()),
       梅雨:text(s.getPlumRainDay()),儒略日:text(s.getJulianDay()),年内日序:s.getIndexInYear()+1
     };
-    dayKey=key;
+    remember(dayValues,key,daily);
   }
-  if(hourKey!==key+h) {
+  if(!hourly) {
     const t=SolarTime.fromYmdHms(y,m,d,h,min,sec).getLunarHour();
     hourly={时辰:t.getName(),八字:text(t.getEightChar()),时宜:text(t.getRecommends()),时忌:text(t.getAvoids())};
-    hourKey=key+h;
+    remember(hourValues,hourKey,hourly);
   }
   return {weather:status===undefined?sampleWeather(date):status?.weather,...daily,...hourly,...statusFields(locale,status),locale,H:h,HH:pad(h),h:hour,hh:pad(hour),m:min,mm:pad(min),s:sec,ss:pad(sec),
     SSS:String(date.getMilliseconds()).padStart(3,"0"),
@@ -70,7 +78,8 @@ export const tokens=/''|'(?:[^']|'')*'|\{[^{}]+\}|y+|Y+|M+|d+|D+|E+|HH|H|hh|h|mm
 export function format(pattern, fields) {
   const rendered=pattern.slice(0,200).replace(tokens,
     token=>token==="''"?"'":token.startsWith("'")?token.slice(1,-1).replaceAll("''","'"):
-      (token.startsWith("{")?weatherText(token.slice(1,-1),fields.weather,fields.locale):undefined)??
+      (token.startsWith("{Tyme.")?tymeText(token.slice(1,-1),fields.tymeDay):
+       token.startsWith("{")?weatherText(token.slice(1,-1),fields.weather,fields.locale):undefined)??
       fields[token.startsWith("{")?token.slice(1,-1):
         token[0]==="y"?(token.length===2?"yy":"yyyy"):
         token[0]==="Y"?(token.length===3?"YYY":"YYYY"):

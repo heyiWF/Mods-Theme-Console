@@ -1,5 +1,5 @@
 // Ranges use UTF-16 offsets, like selectionStart. Field tokens expand as a unit.
-import {parseWeather} from "./weather.js";
+import {parseWeather,isWeatherTime} from "./weather.js";
 import {format, tokens, presets} from "./fields.js";
 
 export const fonts=["sans-serif","serif","monospace","Arial","Verdana","Georgia","Courier New","Microsoft YaHei","KaiTi","SimSun"];
@@ -28,7 +28,7 @@ export function usesDeviceStatus(l,networkOnly=false){
 }
 export const fontRefs=l=>[l.font,...(l.runs||[]).map(r=>r.font)].filter(Boolean);
 export const graphemes=typeof Intl.Segmenter==="function"?new Intl.Segmenter():null;
-const hasTime=/(?:^|[^\d])(?:[0-5]?\d)[:：][0-5]\d(?:[:：][0-5]\d)?(?!\d)/;
+const hasTime=/(?:^|[^\d])([0-5]?\d[:：][0-5]\d(?:[:：][0-5]\d)?)(?!\d)/;
 export function roleOf(l){
   if(l.role&&l.role!=="auto")return l.role;
   const s=textSource(l);
@@ -36,7 +36,7 @@ export function roleOf(l){
     for(const [t] of s.matchAll(tokens)){
       if(t.startsWith("'"))continue;
       if(/^(?:[Hhmsa]|SSS|\{(?:时辰|时间|上午下午)\})/.test(t))return "time";
-      if(/^(?:[yYMdDE]|\{(?:完整月份|日期|星期|农历|农历全称|农月|农日|干支[年月日]|节气|节气日|回历|藏历|年内日序)\})/.test(t))return "date";
+      if(t.startsWith("{Tyme.")||/^(?:[yYMdDE]|\{(?:完整月份|日期|星期|农历|农历全称|农月|农日|干支[年月日]|节气|节气日|回历|藏历|年内日序)\})/.test(t))return "date";
     }
   }
   if(hasTime.test(s)||/^(?:[Hh]{1,2}|mm)[:：]m{1,2}/.test(s))return "time";
@@ -121,8 +121,33 @@ export function rebase(l,next){
   for(const r of l.runs)append(out,Math.max(r.from,b)+delta,r.to+delta,r);
   l.runs=out;
 }
+// A numeric substring alone cannot distinguish a clock from a ratio, a
+// quoted example or a label. Mark separators in the original field format,
+// before digit counts, localized spacing and styled runs change the offsets.
+function clockMarks(source){
+  const marks=new Set();
+  let previous;
+  for(const match of source.matchAll(tokens)){
+    const raw=match[0];
+    if(raw.startsWith("'"))continue;
+    const key=raw.startsWith("{")?raw.slice(1,-1):raw;
+    const unit=/^(HH?|hh?)$/.test(key)?"hour":/^mm?$/.test(key)?"minute":/^ss?$/.test(key)?"second":null;
+    if(previous&&(previous.unit==="hour"&&unit==="minute"||previous.unit==="minute"&&unit==="second")){
+      const gap=source.slice(previous.end,match.index);
+      if(/^\s*(?:[:：]|'\s*[:：]\s*')\s*$/.test(gap))marks.add(previous.end+gap.search(/[':：]/));
+    }
+    // These tokens themselves expand to a complete time, sometimes with a date.
+    if(raw.startsWith("{")&&(isWeatherTime(parseWeather(key))||/^Tyme\.天象\.(?:下次)?交节时间$/.test(key)))
+      marks.add(match.index);
+    previous=unit?{unit,end:match.index+raw.length}:null;
+  }
+  return marks;
+}
+export const hasTimeSeparators=l=>l.kind==="field"&&clockMarks(textSource(l)).size>0;
+
 export function styledParts(l,fields){
   const s=textSource(l),out=[],runs=l.runs||[];
+  const marks=l.kind==="field"?clockMarks(s):null;
   let i=0,last="";
   for(const [a,b,token] of pieces(s,l.kind==="field")){
     for(let x=a;x<b;){
@@ -133,8 +158,12 @@ export function styledParts(l,fields){
       if(token)text=format(text,fields);
       if(text&&l.kind==="field"&&fields.locale!=="ja-JP"&&/(?:[一-龥][a-zA-Z0-9]|[a-zA-Z0-9][一-龥])/.test(last+text[0]))text=" "+text;
       if(text){
-        if(out.length&&out.at(-1).style===style)out.at(-1).text+=text;
-        else out.push({text,style});
+        if(!out.length||out.at(-1).style!==style)out.push({text:"",style});
+        const part=out.at(-1);
+        if(marks?.size)for(const sep of text.matchAll(/[:：]/g)){
+          if(marks.has(token?x:x+sep.index))(part.clock??=[]).push(part.text.length+sep.index);
+        }
+        part.text+=text;
         last=text.at(-1);
       }
       x=y;
@@ -143,18 +172,14 @@ export function styledParts(l,fields){
   return out;
 }
 
-export function colonOffset(c,colon=":",left=c.font,right=c.font){
-  // Mirrors ClockTimeText.colonBaselineOffset: ink bounds, measured from baseline.
-  const centre=g=>{
-    const m=c.measureText(g);
-    return m.actualBoundingBoxAscent+m.actualBoundingBoxDescent>0?
-      (m.actualBoundingBoxDescent-m.actualBoundingBoxAscent)/2:null;
-  };
-  const original=c.font,dot=centre(colon);
-  c.font=left;const first=centre("0");
-  c.font=right;const second=centre("0");
-  c.font=original;
-  return first===null||second===null||dot===null?0:(first+second)/2-dot;
+// Each inline face places its alphabetic baseline 0.35 em below the
+// centre of its own line box. Extra leading is split above and below.
+// The separator moves relative to that baseline, never to the tallest
+// run in the row. In particular a small :ss stays aligned beside large HH:mm.
+const baselineFromCentre=size=>size*.35;
+export function colonOffset(c,colon=":",size=parseFloat(/([\d.]+)px/.exec(c.font)?.[1])){
+  const {actualBoundingBoxAscent:a,actualBoundingBoxDescent:d}=c.measureText(colon);
+  return Number.isFinite(size)&&size>0&&Number.isFinite(a+d)&&a+d>0?(a-d)/2-baselineFromCentre(size):0;
 }
 export function marqueeOffset(ms,width,size,scale,l){
   const distance=width+Math.max((l.gap??24)*scale,size*1.5);
@@ -181,17 +206,20 @@ function layout(c,l,parts,rule,overflow,measure=false){
   function newline(){rows.push(row={width:0,size:0,spans:[]})}
   newline();
   const value=parts.map(p=>p.text).join(""),colons=new Set();
-  for(const hit of value.matchAll(/(?:^|[^\d])(?:[0-5]?\d)[:：][0-5]\d(?:[:：][0-5]\d)?(?!\d)/g)){
-    for(const colon of hit[0].matchAll(/[:：]/g))colons.add(hit.index+colon.index);
+  for(const hit of value.matchAll(new RegExp(hasTime,"g"))){
+    // In "时间：12:34" the first colon is punctuation in the label.
+    const start=hit.index+hit[0].length-hit[1].length;
+    for(const colon of hit[1].matchAll(/[:：]/g))colons.add(start+colon.index);
   }
-  function place(text,face,colon=false){
+  function place(text,face,colon=false,clock=false){
     if(!text)return;
     c.font=face.font;
     const w=c.measureText(text).width;
-    row.spans.push({text,x:row.width,face,colon,lift:0});
+    row.spans.push({text,x:row.width,face,clock,baseline:colon?colonOffset(c,text,face.size):0});
     row.width+=w;row.size=Math.max(row.size,face.size);
   }
   for(const part of parts){
+    for(const pos of part.clock||[])colons.add(offset+pos);
     const face=style(l,part.style,rule);
     c.font=face.font;
     for(let i=0;i<part.text.length;){
@@ -213,7 +241,7 @@ function layout(c,l,parts,rule,overflow,measure=false){
       if(i<part.text.length){
         const ch=part.text[i++];
         if(ch==="\n")newline();
-        else place(ch,face,true);
+        else place(ch,face,true,part.clock?.includes(i-1));
       }
     }
     offset+=part.text.length;
@@ -248,10 +276,8 @@ function layout(c,l,parts,rule,overflow,measure=false){
   const top=((measure?0:l.h)-total())/2;
   for(const r of rows){
     r.y+=top;
-    for(const [i,span] of r.spans.entries())if(span.colon){
-      c.font=span.face.font;
-      span.lift=colonOffset(c,span.text,r.spans[i-1]?.face.font,r.spans[i+1]?.face.font);
-    }
+    // Apply the common baseline once, after the independent ink correction.
+    for(const span of r.spans)span.baseline+=baselineFromCentre(r.size);
   }
   return rows;
 }
@@ -271,7 +297,7 @@ export function textBounds(c,layer,fields,width=Infinity){
       w=Math.max(w,row.width);h=Math.max(h,2*Math.abs(row.y)+row.size);
       for(const span of row.spans){
         c.font=span.face.font;
-        const m=c.measureText(span.text),x=span.x-row.width/2,y=row.y+row.size*.35+span.lift;
+        const m=c.measureText(span.text),x=span.x-row.width/2,y=row.y+span.baseline;
         w=Math.max(w,2*(stroke+Math.max(m.actualBoundingBoxLeft-x,x+m.actualBoundingBoxRight)));
         h=Math.max(h,2*(stroke+Math.max(m.actualBoundingBoxAscent-y,y+m.actualBoundingBoxDescent)));
       }
@@ -281,7 +307,7 @@ export function textBounds(c,layer,fields,width=Infinity){
   }finally{c.restore()}
 }
 
-export function paintText(c,layer,l,fields,now,rule={}){
+export function paintText(c,layer,l,fields,now,rule={},live=true){
   c.beginPath();c.rect(0,0,l.w,l.h);c.clip();
   c.textAlign="left";c.textBaseline="alphabetic";c.letterSpacing=(l.spacing||0)*l.sx+"px";
   const raw=styledParts(l,fields),value=raw.map(p=>p.text).join("");
@@ -296,12 +322,23 @@ export function paintText(c,layer,l,fields,now,rule={}){
     history.source=textSource(l);
     history.previous=updated?history.rows:null;
     history.rows=layout(c,l,raw,rule,overflow);
+    history.clock=history.rows.some(row=>row.spans.some(span=>span.clock));
     history.start=ms;history.key=key;history.value=value;
   }
   const age=ms-history.start;
   const anim=history.previous&&motion!=="inherit"&&motion!=="none"&&age<300&&!textSource(l).includes("SSS");
   const u=anim?1-(1-age/300)**3:1;
   if(anim||overflow==="marquee"&&history.rows.some(r=>r.width>l.w+.1))c.canvas.dataset.textMoving="1";
+  // Leave layout, advances, scrolling and transition history untouched.
+  // Both separators and both frames of a transition share one wall clock.
+  let hideClock=false;
+  if(live&&l.blinkColon&&history.clock){
+    const step=l.colonBlinkRate==="one_second"?1000:500;
+    const phase=Math.floor(ms/step),next=(phase+1)*step;
+    hideClock=!!(phase&1);
+    const data=c.canvas.dataset;
+    if(!data.nextBlink||next<+data.nextBlink)data.nextBlink=String(next);
+  }
   function drawRows(rows,progress,old){
     c.save();
     const delta=old?-progress:1-progress;
@@ -326,11 +363,11 @@ export function paintText(c,layer,l,fields,now,rule={}){
       const left=scroll?-shift:(l.w-row.width*factor)*(l.align==="left"?0:l.align==="right"?1:.5);
       c.translate(left,row.y);c.scale(factor,1);
       for(let i=0;i<(scroll?2:1);i++)for(const span of row.spans){
+        if(hideClock&&span.clock)continue;
         const {face,text}=span;
         c.font=face.font;c.fillStyle=face.ink||ink;
         const x=span.x+i*distance;
-        // Align different sizes on a common alphabetic baseline.
-        const y=row.size*.35+span.lift;
+        const y=span.baseline;
         if(l.strokeWidth)c.strokeText(text,x,y);
         c.fillText(text,x,y);
       }

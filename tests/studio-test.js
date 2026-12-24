@@ -48,7 +48,117 @@
   redraw(0);
   expectText(log[0][0]==="12"&&log[0][3].includes("46px")&&log[2][3].includes("28px"),"mixed type sizes");
   paint.font=log[1][3];paint.textBaseline="alphabetic";
-  expectText(log[1][0]===":"&&Math.abs(log[1][2]-log[0][2]-colonOffset(paint,":",log[0][3],log[2][3]))<.01,"optical colon");
+  expectText(log[1][0]===":"&&Math.abs(log[1][2]-log[0][2]-colonOffset(paint,":",rich.size))<.01,"optical colon");
+  // Exercise the real layout and rasterizer. Isolate separator ink so that
+  // bounds can be checked without using the metric formula under test.
+  function checkColons(families){
+    const bitmap=document.createElement("canvas");
+    bitmap.width=680;bitmap.height=220;
+    const pen=bitmap.getContext("2d",{willReadFrequently:true}),fill=pen.fillText.bind(pen);
+    let drawn,baseline,checks=0,maxError=0;
+    pen.fillText=(s,x,y)=>{
+      if(s!==":"&&s!=="："){baseline=y+pen.getTransform().f;return}
+      if(drawn)throw Error("extra separator");
+      drawn={baseline:y+pen.getTransform().f,font:pen.font};
+      fill(s,x,y);
+    };
+    for(const font of families)for(const sep of [":","："]){
+      for(const [size,weight,italic] of [[24,300,false],[59,700,true],[96,900,false]]){
+        let reference;
+        for(const [left,right,lineHeight] of [[18,22,1],[138,46,1.2],[36,167,2]]){
+          const kind=left===138?"field":"text";
+          const l={kind,format:"HH"+sep+"mm",text:"12"+sep+"34",lineHeight,
+            w:bitmap.width,h:bitmap.height,sx:1,sy:1,size:42,overflow:"shrink",runs:[
+              {from:0,to:2,font:"serif",size:left,weight:left===138?900:300},
+              {from:2,to:3,font,size,weight,italic},
+              {from:3,to:5,font:"monospace",size:right,italic:left===36}]};
+          baseline=undefined;drawn=null;pen.clearRect(0,0,l.w,l.h);pen.save();
+          typography.paintText(pen,l,l,{HH:"12",mm:"34"},0);
+          pen.restore();
+          const desc=[font,sep,size,weight,italic,left,right].join(" ");
+          expectText(drawn&&drawn.font.includes(size+"px"),"separator face "+desc);
+          const lift=drawn.baseline-baseline;
+          reference??={font:drawn.font,lift};
+          expectText(drawn.font===reference.font&&Math.abs(lift-reference.lift)<.01,"mixed runs "+desc);
+          const data=pen.getImageData(0,0,l.w,l.h).data;
+          let first=l.h,last=-1;
+          for(let i=3;i<data.length;i+=4)if(data[i]>10){
+            const y=Math.floor(i/4/l.w);
+            first=Math.min(first,y);last=Math.max(last,y);
+          }
+          // With equal sizes the inline box is centred on the row. When
+          // sizes differ the common baseline moves, but the lift must not.
+          const inlineCentre=baseline-size*.35;
+          const error=Math.abs((first+last+1)/2-inlineCentre);
+          expectText(first<last&&error<=1.5,"separator ink "+desc+" error "+error);
+          maxError=Math.max(maxError,error);checks++;
+        }
+      }
+    }
+    for(const text of ["Note: text","注：文字","A:12","12:99"]){
+      const l={kind:"text",text,size:52,sx:1,sy:1,w:600,h:180};
+      drawn=null;pen.save();typography.paintText(pen,l,l,{},0);pen.restore();
+      expectText(!drawn,"ordinary punctuation "+text);
+    }
+    for(const text of ["时间：12:34","Start:12：34"]){
+      const l={kind:"text",text,size:52,sx:1,sy:1,w:600,h:180};
+      drawn=null;pen.save();typography.paintText(pen,l,l,{},0);pen.restore();
+      expectText(drawn,"time after label "+text);
+    }
+    return {checks,maxError};
+  }
+  window.studioColonTests=checkColons;
+  const colonReport=checkColons(["sans-serif","serif","monospace","Georgia","Courier New","Microsoft YaHei","KaiTi"]);
+  // Sample the exact boundaries. Paint through the full draw path, including
+  // number expansion, style runs, stroke and the next repaint deadline.
+  const clock={...rich,blinkColon:true,strokeWidth:1,overflow:"shrink"};
+  const clockBoard={...base};
+  const strokes=[],outline=paint.strokeText.bind(paint);
+  paint.strokeText=(s,x,y)=>{strokes.push(s);outline(s,x,y)};
+  const at=(layer,ms,live=true)=>{
+    strokes.length=log.length=0;
+    draw(paint,{...clockBoard,layers:[layer]},clockBoard,new Date(+instant+ms),new Map(),false,undefined,null,live);
+    return log.map(row=>row[0]).join("");
+  };
+  for(const [rate,step] of [["half_second",500],["one_second",1000]]){
+    clock.colonBlinkRate=rate;
+    for(const [ms,lit] of [[0,true],[499,true],[500,step===1000],[999,step===1000],
+      [1000,step===500],[1499,step===500],[1500,false],[1999,false],[2000,true]]){
+      const value=at(clock,ms),n=lit?2:0;
+      expectText(value.split(":").length===n+1&&strokes.filter(s=>s===":").length===n,"fill and stroke "+rate+" "+ms);
+      expectText(+sample.dataset.nextBlink===+instant+ms+step-ms%step,"next blink "+ms);
+    }
+    const stable={...clock,format:"HH:mm",runs:[],font:"monospace"};
+    at(stable,0);
+    const digits=log.filter(row=>row[0]!==":");
+    at(stable,step);
+    expectText(JSON.stringify(log)===JSON.stringify(digits),"stable digit positions "+rate);
+    expectText(at(clock,step,false).split(":").length===3&&!sample.dataset.nextBlink,"still export "+rate);
+  }
+  paint.strokeText=outline;
+  expectText(at(rich,500)==="12:34:56"&&!sample.dataset.nextBlink,"old fields stay lit");
+  const mixed={...clock,colonBlinkRate:"half_second",runs:[],format:"时间：HH:mm：ss 12:34 'HH:mm' MM:dd"};
+  expectText(at(mixed,500)==="时间：123456 12:34 HH:mm 02:29","only clock separators blink");
+  for(const [format,lit,dark] of [["hh:mm","12:34","1234"],["mm：ss","34：56","3456"],
+    ["h:m:s","12:34:56","123456"],["H':'mm'：'ss","12:34：56","123456"],
+    ["{HH} : {mm}","12 : 34","12  34"],["HH:mm / mm:ss","12:34 / 34:56","1234 / 3456"]]){
+    const l={...mixed,format};
+    expectText(typography.hasTimeSeparators(l)&&at(l,0)===lit&&at(l,500)===dark,"time pattern "+format);
+  }
+  for(const format of ["yyyy:MM:dd","'12:34'","'HH:mm:ss'","H:ss","ss:mm","12:34","{逐日1.日期}","{Tyme.天象.节气}"]){
+    const l={...mixed,format};
+    expectText(!typography.hasTimeSeparators(l)&&at(l,0)===at(l,500)&&!sample.dataset.nextBlink,"non-time "+format);
+  }
+  for(const format of ["{逐日1.民用晨光}","{Tyme.天象.交节时间}"]){
+    const l={...mixed,format},lit=at(l,0);
+    expectText(lit.includes(":")&&at(l,500)===lit.replaceAll(":",""),"time-valued field "+format);
+  }
+  const clipped={...mixed,w:16,overflow:"ellipsis",format:"HH:mm"};
+  at(clipped,0);
+  expectText(!sample.dataset.nextBlink,"truncated separator must not schedule a repaint");
+  const animated={...clock,motion:"slide_up"};
+  at(animated,900);at(animated,1000);
+  expectText(at(animated,1150)==="123456123457","both moving frames blink together");
   const ticker={...rich,kind:"text",runs:[],text:"A: a long label with ordinary punctuation",overflow:"marquee",w:90};
   base.layers=[ticker];redraw(0);
   expectText(log.length===2&&log[0][1]===0,"marquee head");
@@ -80,6 +190,47 @@
   const icon={id:"sun",kind:"weather",weatherSource:"hourly",forecastIndex:24,x:0,y:0,w:56,h:56};
   const button={id:"go",kind:"control",control:"filled",action:"dialog",target:"detail",x:20,y:12,w:96,h:48};
   const design={...dual,layers:[button],pages:[{...dual.landscape,id:"detail",name:"Forecast",layers:[icon]}]};
+  // The same assertions run in Chromium and Android WebView, even offline.
+  const dates=await import(new URL("./calendar.js",document.baseURI).href);
+  const styles=await import(new URL("./theme-settings.js",document.baseURI).href);
+  const blinking={...clock,bindings:{blinkColon:{id:"blink",label:"Blink"},colonBlinkRate:{id:"rate",label:"Rate"}}};
+  const exported=(await unpack(await pack({...doc,layers:[blinking]},"clock",{},null))).doc;
+  const slower=styles.withSettings(exported,{blink:true,rate:"one_second"});
+  expectText(at(slower.layers[0],500)==="12:34:56"&&at(slower.layers[0],1000)==="123457"&&
+    at(styles.withSettings(exported,{blink:false}).layers[0],1000)==="12:34:57","blink binding round trip");
+  const extension=await import(new URL("./tyme-fields.js",document.baseURI).href);
+  const fieldsApi=await import(new URL("./fields.js",document.baseURI).href);
+  const leap=dates.parseDay("2028-02-29");
+  expectText(dates.monthTitle("yyyy年M月",leap,"zh-CN")==="2028年2月"&&dates.parseDay("2027-02-29")===null,"title and leap day");
+  expectText(dates.civilKey(dates.pageDate(dates.parseDay("2027-12-30"),"week",1))==="2028-01-06"&&
+    dates.civilKey(dates.pageDate(dates.parseDay("2028-01-31"),"month",1))==="2028-02-29"&&
+    dates.civilKey(dates.pageDate(leap,"month",1,31))==="2028-03-31","calendar transitions");
+  const bound={id:"themeInk",label:"Calendar ink"};
+  const month={id:"month",kind:"month",x:0,y:0,w:320,h:300,fill:"#000000",showTitle:true,showJump:true,showArrows:true,
+    titleFormat:"yyyy年M月",swipe:true,dateGroup:"planner",bindings:{fill:bound}};
+  const agenda={id:"agenda",kind:"agenda",x:0,y:320,w:320,h:144,dateGroup:"planner",agendaRows:3,bindings:{fill:bound}};
+  const link={id:"link",kind:"control",x:0,y:480,w:132,h:48,control:"filled",action:"url",url:"https://example.org/"};
+  const data={...dual,layers:[month,agenda,link],landscape:{...dual.landscape,layers:[{...month,showTitle:false}]}};
+  const planner=(await unpack(await pack(data,"clock",{},null))).doc;
+  const options=styles.bindingIndex(planner);
+  const custom=styles.withSettings(planner,{themeInk:"#123456"});
+  expectText(options.size===1&&options.get("themeInk").layers.length===3&&custom.landscape.layers[0].fill==="#123456"&&
+    custom.layers[1].fill==="#123456"&&planner.layers[0].fill==="#000000"&&
+    styles.withSettings(planner,{themeInk:5}).layers[0].fill==="#000000","bound properties");
+  for(const bad of [{...month,blinkColon:true},{...clock,blinkColon:1},{...clock,colonBlinkRate:"invalid"},
+    {...month,swipe:1},{...month,titleFormat:5},{...agenda,agendaRows:3.4},{...agenda,showTitle:true},
+    {...link,url:"javascript:alert(1)"},{...link,url:"http://user@example.org/"},{...link,bindings:{url:bound}},
+    {...agenda,dateGroup:"../day"},{...month,bindings:{fill:{...bound,label:"Conflict"}}}]){
+    if(await pack({...planner,layers:[bad]},"clock",{},null).then(()=>true,()=>false))throw Error("invalid extension");
+  }
+  const holiday=fieldsApi.values(new Date(2026,1,17,12),"zh-CN");
+  expectText(extension.regions.length===78&&extension.tymeCatalog.size>800,"Tyme catalog");
+  expectText(extension.tymeText("Tyme.节日.传统",holiday.tymeDay).includes("春节")&&
+    extension.tymeText("Tyme.规则假日.CN.名称",holiday.tymeDay)==="春节"&&
+    extension.tymeText("Tyme.公告假日.CN.名称",holiday.tymeDay)===""&&
+    fieldsApi.format("{Tyme.希伯来历.年}",holiday)==="5786","Tyme festival and calendar tokens");
+  const boundary=fieldsApi.values(new Date(2099,11,31),"zh-CN");
+  expectText(boundary.藏历===""&&fieldsApi.format("yyyy{Tyme.藏历.全称}",boundary)==="2099","missing table");
   const interactive=(await unpack(await pack(design,"clock",{},null))).doc;
   expectText(interactive.pages[0].layers[0].forecastIndex===24,"forecast icon");
   for(const patch of [{action:"javascript"},{control:"iframe"},{target:"missing"},{target:"https://invalid"}]){
@@ -216,5 +367,5 @@
     if(compare(result.ctx,lens({[key]:value}).ctx)[0]<.06)throw Error("ineffective control "+key);
   }
   const report=[result.engine,metrics];
-  window.studioResult=["PASS",report,values];
+  window.studioResult=["PASS",report,values,colonReport];
 })().catch(e=>window.studioResult="FAIL "+String(e))

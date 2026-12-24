@@ -12,7 +12,7 @@
 {% if config.canEdit %}<button id="undo" title="{{tr("撤销 Ctrl Z")}}">↶</button><button id="redo" title="{{tr("重做 Ctrl Shift Z")}}">↷</button>
 <button id="save">{{tr("保存")}}</button>{% endif %}
 {% include "language.html" %}<button id="help" title="{{tr("快捷键与格式")}}">?</button><button id="export">{{tr("导出")}}</button>
-<button id="flow-back" hidden>{{tr("返回上一页")}}</button><button id="preview">{{tr("▷ 预览")}}</button>
+<button id="theme-settings" hidden>{{tr("主题专属设置")}}</button><button id="flow-back" hidden>{{tr("返回上一页")}}</button><button id="preview">{{tr("▷ 预览")}}</button>
 {% if config.owner %}<button id="share">{{tr("共享")}}</button>{% if config.canEdit %}<button id="submit" class="primary">{{tr("提交审核")}}</button>{% endif %}{% endif %}
 </header>
 <aside id="left"><div id="page-list"></div><nav><button data-tab="insert">{{tr("组件")}}</button><button data-tab="layers">{{tr("图层")}}</button><button data-tab="media">{{tr("素材")}}</button></nav>

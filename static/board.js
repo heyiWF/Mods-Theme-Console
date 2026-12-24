@@ -1,8 +1,13 @@
 import {Interactions,pageFor} from "./interactions.js";
+import {withSettings,bindingIndex,canLinkDate,validGroup,dateActions,webAddress,wholeProps} from "./theme-settings.js";
 import spec from "./interaction-spec.js";
+import {authorBindings,testSettings} from "./binding-editor.js";
+import {kitPalette} from "./interaction-kits.js";
+import {tymePalette,tymeLabel,tymePicker} from "./tyme-picker.js";
+import {tymeCatalog} from "./tyme-fields.js";
 import {parseWeather} from "./weather.js";
-import {allLayers,layoutFor} from "./render.js";
-import {textBounds,roles,motions,overflows,roleOf,selectionRange,styleSelection,rebase,fontRefs} from "./typography.js";
+import {allLayers,layoutFor,frameDue} from "./render.js";
+import {textBounds,textSource,hasTimeSeparators,roles,motions,overflows,roleOf,selectionRange,styleSelection,rebase,fontRefs} from "./typography.js";
 import {symbol,iconButton} from "./icons.js";
 import {fieldGuide} from "./help.js";
 import {devices} from "./devices.js";
@@ -27,11 +32,16 @@ function newDesign(preset){
   return design;
 }
 const flow=new Interactions(canvas,render);
+let previewSettings=Object.create(null);
+// Keep layer identity stable across frames so time transitions and
+// scrolling text still work while testing an exposed setting.
+let previewDoc;
+const previewProject=()=>previewDoc??=withSettings(project(),previewSettings);
 flow.previous=id=>{
   const prior=document.createElement("canvas");
   prior.width=screen.width;prior.height=screen.height;prior.dataset.live="";
-  const board=pageFor(project(),id);
-  draw(prior.getContext("2d"),board,screen,previewTime(),media);
+  const board=pageFor(previewProject(),id);
+  draw(prior.getContext("2d"),board,screen,previewTime(),media,false,undefined,flow.frame(id),!$("time").value);
   return {board,canvas:prior};
 };
 let doc,alternate,base,pages,activePage;
@@ -46,7 +56,7 @@ function project(){
   return pages.length?{...home,pages:pages.map(p=>p.id===activePage?{id:p.id,name:p.name,...layout}:p)}:home;
 }
 function visibleBoard(){
-  if(preview)return layoutFor(pageFor(project(),flow.page),screen);
+  if(preview)return layoutFor(pageFor(previewProject(),flow.page),screen);
   if(!alternate||horizontal(screen)===horizontal(doc))return doc;
   return {...doc,...alternate};
 }
@@ -314,6 +324,7 @@ function updateSave() {
 }
 function changed(refresh=true,affected=selection) {
   if(!editable)return;
+  previewDoc=null;
   if(serialize()!==current){
     history.push({value:current,page:activePage,ids:affected.slice(),wide:horizontal(doc)});if(history.length>60)history.shift();future=[];updateSave();
   }
@@ -626,10 +637,19 @@ for(const b of document.querySelectorAll("[data-section]"))b.onclick=()=>{
   for(const tab of document.querySelectorAll("[data-section]"))tab.setAttribute("aria-pressed",tab===b);
   palette();
 };
+const studioTools={el,btn,dialog,project,changed,canDraw,toast,clock:previewTime,board:()=>doc,insert:layers=>{
+  doc.layers.push(...layers);selection=layers.map(l=>l.id);side="props";changed();
+}};
 function palette(){
   const parent=$("palette"),q=$("search").value.trim().toLowerCase();parent.replaceChildren();
   $("left").scrollTop=0;
   if(category==="all"||category==="interactive"){
+    if(editable)kitPalette(parent,q,studioTools);
+    if(("日程列表 agenda list "+t("日程列表")).toLowerCase().includes(q)){
+      const data={kind:"agenda"};
+      const b=btn(parent,"＋ "+t("日程列表"),()=>add(data),"secondary agenda-add");
+      b.dataset.key="agenda";draggable(b,data);
+    }
     const controls=Object.entries(spec.controls).filter(([key,[tag,name]])=>("material "+tag+key+name+t(name)).toLowerCase().includes(q));
     if(controls.length){
       el("h3",parent,"Material · "+t("交互控件"));
@@ -648,6 +668,7 @@ function palette(){
       }
     }
   }
+  if(["all","fields"].includes(category))tymePalette(parent,q,studioTools,add,draggable);
   if(["all","fields"].includes(category)&&("天气图标 weather qweather "+t("天气图标")).toLowerCase().includes(q)){
     const data={kind:"weather"};
     const b=btn(parent,"☀  "+t("天气图标")+" · QWeather",()=>add(data),"secondary");
@@ -727,10 +748,17 @@ function makeLayer(data,point) {
     const [,name,w,h]=spec.controls[data.control];
     Object.assign(l,{w,h,name:t(name),control:data.control,text:t(name),action:"none",initial:data.control==="slider"?50:0});
   }
+  if(k==="agenda")Object.assign(l,{w:Math.min(320,w*.88),h:148,agendaRows:3,agendaEmpty:t("暂无日程"),size:15,accent:doc.accent,
+    fill:parseInt(doc.background.slice(1,3),16)>145?"#282638":"#ffffff"});
   if(k==="weather")Object.assign(l,{w:64,h:64,weatherSource:"current",forecastIndex:1});
   if(k==="field"){
     if(groups["系统状态"].includes(field))l.overflow="shrink";
-    Object.assign(l,measureTextLayer(l));
+    if(tymeCatalog.has(field)){
+      l.name=tymeLabel(tymeCatalog.get(field));
+      l.role="date";l.size=18;
+      Object.assign(l,{w:Math.min(320,w*.8),h:38,overflow:"marquee"});
+      const measured=measureTextLayer(l);l.h=Math.max(l.h,measured.h);
+    }else Object.assign(l,measureTextLayer(l));
   }
   if(k==="progress"||k==="line")Object.assign(l,{w:w*.55,h:6,fill:k==="progress"?"#9699a9":l.fill});
   if(k==="arc"||k==="ring"||k==="line")l.strokeWidth=4;
@@ -742,7 +770,7 @@ function makeLayer(data,point) {
   if(asset){
     const file=cfg.files[asset];
     if(file.mime.startsWith("font/")){
-      const targets=unlocked().filter(l=>["text","field","month","week","analog","progress"].includes(l.kind));
+      const targets=unlocked().filter(l=>["text","field","month","week","analog","progress","agenda"].includes(l.kind));
       if(targets.length){
         if(targets.length===1&&activeRun?.layer===targets[0]){
           if(!styleSelection(targets[0],activeRun.start,activeRun.end,{font:asset}))return toast(t("最多 256 段样式"));
@@ -1229,7 +1257,12 @@ function paste(){
   const all=doc.layers.concat(copies);
   if(all.filter(l=>l.effect&&l.effect!=="none").length>12)return toast(t("背景材质上限 12 层"));
   if(all.filter(l=>l.kind==="video").length>3)return toast(t("视频上限 3 层"));
-  for(const l of copies)if(l.target&&!pageName(l.target)){delete l.target;if(l.action!=="dialog")l.action="none"}
+  const bindings=bindingIndex(project());
+  for(const l of copies){
+    if(l.target&&!pageName(l.target)){delete l.target;if(l.action!=="dialog")l.action="none"}
+    for(const binding of Object.values(l.bindings||{}))binding.label=bindings.get(binding.id)?.label||binding.label;
+  }
+  try{bindingIndex({...project(),layers:[...project().layers,...copies]})}catch{return toast(t("最多 64 项主题设置"))}
   doc.layers.push(...copies);selection=copies.map(l=>l.id);clipboard=copies;changed();
 }
 
@@ -1255,8 +1288,10 @@ on("rotate",()=>{
 });
 on("now",()=>{$("time").value="";render()});
 on("flow-back",()=>flow.back());
+on("theme-settings",()=>testSettings(project(),previewSettings,()=>{previewDoc=null;render()},studioTools));
 on("preview",()=>{
-  preview=!preview;flow.reset(preview?activePage:"home");
+  preview=!preview;flow.reset(preview?activePage:"home");previewSettings=Object.create(null);previewDoc=null;
+  $("theme-settings").hidden=!preview||!bindingIndex(project()).size;
   document.body.classList.toggle("preview",preview);$("preview").textContent=preview?t("结束预览"):t("▷ 预览");
   if(alternate&&!preview){$("device").selectedIndex=0;simulate(null)}
   else{fit();refreshUI()}
@@ -1381,7 +1416,7 @@ function inspect(){
   function section(title,obj=layer,allowed=canDraw()&&!obj?.locked){
     sec=el("section",panel);el("h3",sec,title);box=el("div",sec,null,"pair");target=obj;canEdit=allowed;
   }
-  const wholeNumbers=["petals","interval","segments"];
+  const wholeNumbers=wholeProps;
   function prop(key,label,type="number",fallback=0,min=-8192,max=8192,full=false){
     const obj=target,allowed=canEdit,value=obj[key]??fallback;
     const row=el("label",box,label,full?"full":""),choices=typeof type==="object";
@@ -1413,7 +1448,8 @@ function inspect(){
       }
       for(const l of obj===layer?unlocked():[obj]){
         if(l.kind!==layer?.kind&&Object.hasOwn(settings(layer?.kind),key))continue;
-        if(key==="font"&&!["text","field","analog","week","month","progress"].includes(l.kind))continue;
+        if((key==="blinkColon"||key==="colonBlinkRate")&&!hasTimeSeparators(l))continue;
+        if(key==="font"&&!["text","field","analog","week","month","progress","agenda"].includes(l.kind))continue;
         if(reshape){
           // Keep the centre fixed, including on rotated layers.
           const shape=x=>["ring","arc","orbit"].includes(x)?"round":x==="vertical"?"vertical":"horizontal";
@@ -1438,7 +1474,7 @@ function inspect(){
         }
         l[key]=v;
       }
-      changed(reshape||key==="overflow"||key==="motif"||key==="autoLuminosity");
+      changed(reshape||key==="showTitle"||key==="overflow"||key==="motif"||key==="autoLuminosity");
     }
     if(type==="text"||type==="textarea"||type==="color")input.oninput=update;else input.onchange=update;
     return input;
@@ -1528,6 +1564,10 @@ function inspect(){
       alignControls(box,run=>run(),items.length>1);
       if(items.length>1)el("small",box,t("多选对齐到所选范围，等距排列至少需要 3 个未锁定图层。"),"full");
     }
+    if(items.length===1){
+      section(t("主题专属设置"));
+      authorBindings(box,l,canEdit,studioTools);
+    }
     if(items.length===1&&["control","weather"].includes(k)){
       const control=k==="control";
       section(control?"Material · "+t(spec.controls[l.control][1]):t("天气图标"));
@@ -1536,7 +1576,7 @@ function inspect(){
         select.dataset.prop=key;select.disabled=!canEdit;
         for(const [code,name] of Object.entries(values))select.add(new Option(name,code));
         select.value=value;
-        select.onchange=()=>{update(select.value);changed()};
+        select.onchange=()=>{if(update(select.value)!==false)changed();else inspect()};
       }
       const translate=obj=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,t(v)]));
       if(control){
@@ -1546,12 +1586,54 @@ function inspect(){
           const input=prop("initial",t(slider?"初始值":"初始选中"),slider?"number":"checkbox",0,0,100);
           input.onchange=()=>{l.initial=slider?clamp(Math.round(+input.value),0,100):Number(input.checked);changed()};
         }
-        choice("action","触发动作",translate(spec.actions),l.action,value=>{
+        function setAction(value){
           l.action=value;delete l.target;
+          if(!dateActions.includes(value))delete l.dateGroup;
+          if(value!=="url")delete l.url;
           if(["open","replace"].includes(value))l.target=pages.find(p=>p.id!==activePage)?.id||"home";
           if(["dialog","snackbar"].includes(value))l.message??=t("已完成");
           if(value==="dialog"){l.headline??=t("提示");l.confirm??=t("确定")}
+        }
+        choice("action","触发动作",translate(spec.actions),l.action,value=>{
+          if(value!=="url"||l.url)return setAction(value);
+          // An action without a destination is invalid. Keep the original
+          // action and autosave history intact until the author confirms.
+          const body=dialog(t("打开网页"),t("仅支持 HTTP 和 HTTPS。点击后先确认地址，再由浏览器打开。"));
+          const input=el("input",el("label",body,t("网页地址")));
+          input.dataset.link="address";input.type="url";input.maxLength=2048;input.placeholder="https://example.com/";
+          const note=el("small",body);
+          const commit=btn(body,t("保存"),()=>{
+            if(!webAddress(input.value.trim()))return;
+            l.url=input.value.trim();setAction("url");
+            body.closest("dialog").close();changed();
+          },"primary");
+          commit.dataset.link="save";commit.disabled=true;
+          input.oninput=()=>{
+            const destination=webAddress(input.value.trim());
+            commit.disabled=!destination;
+            note.textContent=destination?.host||t("请输入有效的 HTTP 或 HTTPS 网址");
+          };
+          input.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();commit.click()}};
+          input.focus();
+          return false;
         });
+        if(l.action==="url"){
+          const input=prop("url",t("网页地址"),"text","",0,0,true);
+          input.maxLength=2048;input.placeholder="https://example.com/";
+          const note=el("small",box,t("仅支持 HTTP 和 HTTPS。点击后先确认地址，再由浏览器打开。"),"full");
+          input.oninput=()=>{
+            const valid=webAddress(input.value.trim());
+            input.setCustomValidity(valid?"":t("请输入有效的 HTTP 或 HTTPS 网址"));
+            note.textContent=valid?valid.host:t("请输入有效的 HTTP 或 HTTPS 网址");
+          };
+          input.onchange=()=>{
+            const candidate=input.value.trim();
+            if(canEdit&&webAddress(candidate)){l.url=candidate;changed(false)}
+          };
+          input.onblur=()=>{
+            input.value=l.url;input.setCustomValidity("");note.textContent=webAddress(l.url)?.host||"";
+          };
+        }
         if(l.action==="dialog")prop("headline",t("弹窗标题"),"text","",0,0,true).maxLength=80;
         if(["snackbar","dialog"].includes(l.action))prop("message",t("消息内容"),"textarea","",0,0,true).maxLength=200;
         if(l.action==="dialog")prop("confirm",t("确认按钮"),"text","",0,0,true).maxLength=32;
@@ -1573,12 +1655,67 @@ function inspect(){
         }
       }
     }
-    if(["text","field","month","week","analog","progress"].includes(k)){
+    if(items.length===1&&canLinkDate(l)){
+      section(t("日期联动"));
+      const input=prop("dateGroup",t("日期组"),"text","",0,0,true);
+      input.maxLength=32;
+      input.placeholder=["agenda","control"].includes(k)?"default":t("独立");
+      input.oninput=()=>{
+        if(!canEdit)return;
+        const value=input.value.trim(),valid=!value||validGroup(value);
+        input.setCustomValidity(valid?"":t("仅限英文字母、数字、短横线和下划线"));
+        if(!valid){input.reportValidity();return}
+        if(value)l.dateGroup=value;else delete l.dateGroup;
+        changed(false);
+      };
+      input.onblur=()=>{input.value=l.dateGroup||"";input.setCustomValidity("")};
+      const existing=[...new Set(doc.layers.map(a=>a.dateGroup).filter(Boolean))];
+      if(existing.length){
+        const select=el("select",box,null,"full");select.disabled=!canEdit;
+        select.add(new Option(t("使用已有日期组…"),""));
+        for(const name of existing)select.add(new Option(name,name));
+        select.onchange=()=>{if(select.value){l.dateGroup=select.value;changed()}};
+      }
+      el("small",box,t("同页同组的日历、字段、日程和按钮共用所选日期。留空时日历独立，日程用 default 组。"),"full");
+    }
+    if(k==="month"||k==="week"){
+      section(t("日历交互"));
+      prop("swipe",t("允许横滑翻页"),"checkbox",false,0,0,true);
+      if(k==="month"){
+        prop("showTitle",t("显示月份标题"),"checkbox",false,0,0,true);
+        if(l.showTitle){
+          const input=prop("titleFormat",t("标题格式"),"text","yyyy年M月",0,0,true);
+          input.maxLength=80;
+          const formats=el("select",box,null,"full");formats.disabled=!canEdit;
+          formats.add(new Option(t("选择标题格式…"),""));
+          for(const value of ["yyyy年M月","yyyy年MM月","yyyy / MM","yyyy年{完整月份}","MMMM yyyy","MMM yyyy","MM · yyyy"])
+            formats.add(new Option(value,value));
+          formats.onchange=()=>{if(formats.value){input.value=formats.value;input.oninput();formats.selectedIndex=0}};
+          prop("titleSize",t("标题字号"),"number",19,6,120);
+          prop("showArrows",t("切换月份箭头"),"checkbox",false,0,0,true);
+          prop("showJump",t("跳转日期按钮"),"checkbox",false,0,0,true);
+        }
+      }
+      el("small",box,t("预览时可横滑翻页。月份标题支持 yyyy、MM、M、MMMM 和 {完整月份}。"),"full");
+    }
+    if(["text","field","month","week","analog","progress","agenda"].includes(k)){
       section(t("文字与字段"));
       let source;
       if(k==="text")source=prop("text",t("文本内容"),"textarea","",0,0,true);
       if(k==="field"){
-        source=prop("format",t("自定义格式"),"textarea","",0,0,true);
+        source=prop("format",t("自定义格式"),"textarea",textSource(l),0,0,true);
+        const {blinkColon,colonBlinkRate}=settings(k);
+        const blink=prop("blinkColon",t(blinkColon[0]),"checkbox",blinkColon[2],0,0,true);
+        const rate=prop("colonBlinkRate",t(colonBlinkRate[0]),colonBlinkRate[1],colonBlinkRate[2],0,0,true);
+        const hint=el("small",box,t("仅时分、分秒之间的冒号闪烁。定格和图片导出时保持常亮。"),"full");
+        function refreshBlink(){
+          const show=hasTimeSeparators(l);
+          blink.parentElement.hidden=!show;
+          rate.parentElement.hidden=hint.hidden=!show||!blink.checked;
+        }
+        refreshBlink();
+        source.addEventListener("input",refreshBlink);
+        blink.addEventListener("change",refreshBlink);
         const weather=/^\{(逐日|逐时)(\d+)\.([^}]+)\}$/.exec(l.format||"");
         if(weather&&parseWeather(l.format.slice(1,-1))){
           const hourly=weather[1]==="逐时";
@@ -1591,6 +1728,18 @@ function inspect(){
             rebase(l,value);l.format=value;l.field=field;l.name=field;changed();
           };
         }
+        if(canEdit&&items.length===1)btn(box,t("插入 Tyme-Enhanced 字段"),()=>{
+          const from=source.selectionStart,to=source.selectionEnd;
+          const body=dialog("Tyme-Enhanced",t("点击字段插入到光标处，选区将被替换。"));
+          tymePicker(body,previewTime(),key=>{
+            const token="{"+key+"}";
+            if(source.value.length-(to-from)+token.length>200)return toast(t("格式最多 200 个字符"));
+            const next=source.value.slice(0,from)+token+source.value.slice(to);
+            rebase(l,next);l.format=next;
+            if(next===token){l.field=key;l.name=tymeLabel(tymeCatalog.get(key))}
+            body.closest("dialog").close();changed();
+          });
+        },"secondary full").dataset.insertTyme="";
         const pick=el("select",box,null,"full");pick.add(new Option(t("插入动态字段…"),""));pick.disabled=!canEdit;
         for(const [group,list] of Object.entries(groups))for(const n of list)
           pick.add(new Option(parseWeather(n)?t(group)+" · "+t(parseWeather(n).name):t(n),n));
@@ -1616,13 +1765,17 @@ function inspect(){
         btn(box,t("商店字体"),()=>$("shop-font").click(),"secondary");
         btn(box,t("本机字体"),()=>$("local-font").click(),"secondary");
       }
-      if(!["analog","progress"].includes(k)){
+      if(["text","field"].includes(k)){
       prop("size",t("字号 dp"),"number",18,1,1200);prop("weight",t("字重"),[100,200,300,400,500,600,700,800,900],400);
       prop("spacing",t("字距"),"number",0,-30,100);prop("lineHeight",t("行高"),"number",1.25,.2,5).step=.05;
       prop("align",t("对齐"),{left:t("左对齐"),center:t("居中"),right:t("右对齐")},"center");prop("italic",t("斜体"),"checkbox");
 
-      if(k==="month"||k==="week")prop("weekStart",t("每周起始"),{"0":t("周日"),"1":t("周一"),"6":t("周六")},1);
-      }else prop("weight",t("字重"),[100,200,300,400,500,600,700,800,900],600);
+      }else{
+        const calendar=k==="month"||k==="week";
+        if(calendar)prop("weekStart",t("每周起始"),{"0":t("周日"),"1":t("周一"),"6":t("周六")},1);
+        if(calendar||k==="agenda")prop("size",t("字号 dp"),"number",calendar?14:15,1,1200);
+        prop("weight",t("字重"),[100,200,300,400,500,600,700,800,900],calendar||k==="agenda"?500:600);
+      }
     }
 
     if(k==="motif"){
@@ -1724,11 +1877,13 @@ function inspect(){
       section(t("旧版静态图层"));
       el("small",box,t("仅保留旧设计外观。可用新元素替换。"),"full");
     }
-    if(["status","analog","month","week","progress"].includes(k)){
+    if(["status","analog","month","week","progress","agenda"].includes(k)){
       section(t(names[k])+" · "+t("样式"));
       if(k==="progress")prop("weekStart",t("每周起始"),{"0":t("周日"),"1":t("周一"),"6":t("周六")},1);
       for(const [key,rule] of Object.entries(settings(k))){
         const [label,type,upper]=rule,v=fallback(rule,{accent:doc.accent,fill:doc.accent,...l});
+        if(["swipe","showTitle","titleFormat","titleSize","showArrows","showJump"].includes(key))continue;
+        if(type==="text"){prop(key,t(label),"text",t(v),0,0,true).maxLength=upper;continue}
         if(key==="hourHand")section(t("指针 · 以表盘半径为 100"));
         if(key==="showLunar")section(t("副行字段 · 按优先级或轮播"));
         if(key==="ticks")section(t("刻度"));
@@ -1765,7 +1920,7 @@ function inspect(){
       if(l.gradient&&l.effect!=="acrylic")prop("angle",t("渐变角度"),"number",0,-360,360);
     }
     if(k!=="control"){
-    if(["week","month","analog","progress"].includes(k))prop("accent",t("强调色"),"color",doc.accent);
+    if(["week","month","analog","progress","agenda"].includes(k))prop("accent",t("强调色"),"color",doc.accent);
 
     if(k==="polygon"||k==="star")prop("sides",t("边 / 角数"),"number",5,3,64);
     if(k==="arc"){prop("start",t("起始角"),"number",-90,-360,360);prop("sweep",t("扫过角度"),"number",230,1,360)}
@@ -1864,7 +2019,7 @@ function render(){
   const board=visibleBoard();
   const ghost=insertion?.visible?insertion.layer:null;
   draw(ctx,ghost?{...board,layers:[...board.layers,ghost]}:board,screen,previewTime(),media,
-    !!ghost||drag?.type==="move"||drag?.type==="resize");
+    !!ghost||drag?.type==="move"||drag?.type==="resize",undefined,preview?flow.frame():null,!$("time").value);
   flow.sync(ghost?{...board,layers:[...board.layers,ghost]}:board,screen,preview);
   $("flow-back").hidden=!preview||!flow.canBack;
   $("engine").textContent=canvas.dataset.engine?t("增强折射 · ")+canvas.dataset.engine:"";
@@ -2153,7 +2308,7 @@ function tick(now){
   const live=!$("time").value;
   const board=visibleBoard();
   const active=live&&canvas.dataset.textMoving||board.layers.some(l=>!l.hidden&&(l.kind==="video"||(live&&(l.kind==="analog"||l.format?.includes("SSS"))))&&!outside(l,board));
-  if(!document.hidden&&!drag&&(active||live)&&now-last>(active?50:500)){render();last=now}
+  if(!document.hidden&&!drag&&(active||live)&&frameDue(canvas,now,last,active)){render();last=now}
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);

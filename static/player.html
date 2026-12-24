@@ -10,13 +10,13 @@
 :root{font:14px/1.45 system-ui,sans-serif;color:#f2f3ff;background:#10111a;color-scheme:dark}
 body{display:flex;flex-direction:column;margin:0;height:100vh;height:100dvh;overflow:hidden}
 header,footer{padding:12px;display:flex;align-items:center;gap:8px;background:#1c1e2b}
-header{justify-content:space-between}header b,label{white-space:nowrap}select{min-width:0;flex-shrink:1}label{flex-shrink:0}
+header{justify-content:space-between}header b,header label{white-space:nowrap}select{min-width:0;flex-shrink:1}header label{flex-shrink:0}
 b{letter-spacing:.04em;font-size:15px}
-select,label,button{font:inherit;border:0;border-radius:10px;background:#303247;color:inherit;padding:9px}
-label{position:relative;overflow:hidden;background:#6956ed;font-weight:600}
-label input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+select,header label,button{font:inherit;border:0;border-radius:10px;background:#303247;color:inherit;padding:9px}
+header label{position:relative;overflow:hidden;background:#6956ed;font-weight:600}
+header label input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 select{max-width:43vw}
-main{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+main{position:relative;flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center}
 #viewport{position:relative;flex:none}canvas{display:block;max-height:100%;max-width:100%;touch-action:none;box-shadow:0 2px 28px #0006}
 footer{justify-content:space-between;color:#cdd1f0;font-size:12px}
 output{overflow-wrap:anywhere}

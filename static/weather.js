@@ -85,6 +85,7 @@ function localized(code,values,locale){
   const text=values===compass?(index===0?values[code]:code.toUpperCase()):values[code][index];
   return locale==="zh-TW"?text.replace(/[东风无续满亏残冻]/g,c=>({东:"東",风:"風",无:"無",续:"續",满:"滿",亏:"虧",残:"殘",冻:"凍"})[c]):text;
 }
+export const isWeatherTime=spec=>!!spec&&spec.name!=="日期"&&/Time$|^astro\.(?!moonPhase)/.test(spec.path);
 export function weatherText(key,weather,locale){
   const spec=parseWeather(key);
   if(!spec)return;
@@ -96,7 +97,7 @@ export function weatherText(key,weather,locale){
   if(spec.name==="日期")return String(v).slice(0,10);
   if(path==="astro.moonPhase")return localized(v,phase,locale);
   if(path.endsWith("precipitation.type"))return localized(v,precipitation,locale);
-  if(/Time$|^astro\.(?!moonPhase)/.test(path))return String(v).slice(11,16)||"--";
+  if(isWeatherTime(spec))return String(v).slice(11,16)||"--";
   if(/humidity|cloudCover|probability/.test(path))return Math.round(v*100)+"%";
   if(path.endsWith("degree"))return v+"°";
   if(path.endsWith("compass"))return localized(String(v).toLowerCase(),compass,locale);

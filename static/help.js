@@ -1,6 +1,7 @@
 import {values,format,groups,presets} from "./fields.js";
 import {parseWeather} from "./weather.js";
 import {t} from "./i18n.js";
+import {tymePicker} from "./tyme-picker.js";
 
 // The sandbox uses the exact formatter and date in the artboard, including Tyme.
 export function fieldGuide(host,time,locale,initial,apply){
@@ -60,6 +61,8 @@ export function fieldGuide(host,time,locale,initial,apply){
       b.title=source+" → "+value;
     }
   }
+  const extension=group("Tyme-Enhanced",[]);
+  extension.ontoggle=()=>{if(extension.open&&!extension.querySelector(".tyme-picker"))tymePicker(extension,time,key=>insert("{"+key+"}"))};
   group("排版与溢出",["字段值会随时间改变。选中格式片段可设置局部字形，时间、日期、辅助文字支持单独设置。内容过长时启用跑马灯，并检查滚动速度、停顿和间隔。"]);
   group("吸附、网格与标尺",["网格间距 8 dp。网格开启时吸附到格点，否则吸附到边缘或中心。按住 Alt 略过吸附。标尺显示画板像素，不随缩放改变单位。"]);
 }

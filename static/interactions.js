@@ -3,17 +3,14 @@ import spec from "./interaction-spec.js";
 import {adapt,dims,frame,layoutFor,outside} from "./render.js";
 import {weatherNeeds} from "./typography.js";
 
-const node=(parent,tag,text,css)=>{
-  const el=document.createElement(tag);
-  if(text!=null)el.textContent=text;
-  if(css)el.style.cssText=css;
-  parent.append(el);
-  return el;
-};
-const motion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches?0:250;
+import {node,label,reduced,localEdit} from "./player-ui.js";
+import {calendarActive} from "./calendar.js";
+import {CalendarFlow} from "./calendar-flow.js";
+import {Agenda} from "./agenda.js";
+import {webAddress} from "./theme-settings.js";
+
+const motion=()=>reduced()?0:250;
 const full="position:absolute;inset:0;pointer-events:none;";
-const zh=()=>document.documentElement.lang.startsWith("zh");
-const label=(cn,en)=>zh()?cn:en;
 function contrast(color){
   const [r,g,b]=color.slice(1).match(/../g).map(v=>(parseInt(v,16)/255)**2.2);
   return r*.2126+g*.7152+b*.0722>.18?"#17151c":"#ffffff";
@@ -24,15 +21,20 @@ export function pageFor(doc,id){
   return page?{...doc,landscape:undefined,...page}:doc;
 }
 
-// One runtime per player. Only state changes and rectangles reach the local
-// Android interceptor. No author strings are executed or used as URLs.
+// One runtime per player. Only bundled modules implement actions. Imported
+// previews cannot reach the installed theme's data.
 export class Interactions {
-  constructor(canvas,redraw,embedded=false){
+  constructor(canvas,redraw,embedded=false,installed=false){
     this.canvas=canvas;
     canvas.dataset.live="";
     this.redraw=redraw;
     this.embedded=embedded;
-    this.host=node(canvas.parentElement,"div",null,full+"overflow:hidden;");
+    this.installed=embedded&&installed;
+    this.dates=new CalendarFlow(this);
+    this.agenda=new Agenda(this);
+    // A transform temporarily promotes the canvas to its own stacking
+    // context during page transitions. Keep the live controls above it.
+    this.host=node(canvas.parentElement,"div",null,full+"overflow:hidden;z-index:1;");
     this.host.className="studio-interactions";
     this.surface=node(this.host,"div",null,full);
     this.overlay=node(this.host,"div",null,full);
@@ -67,7 +69,14 @@ export class Interactions {
       drag=null;
     });
   }
+  frame(page=this.page){
+    return (l,now)=>{
+      if(page===this.page)this.dates.now=now;
+      return this.dates.view(l,now,page);
+    };
+  }
   reset(page="home"){
+    this.dates.reset();this.agenda.reset();
     this.modal?.remove();this.modal=null;
     this.snack?.destroy();this.snack=null;this.overlay.replaceChildren();
     this.stack=page==="home"?[page]:["home",page];
@@ -88,12 +97,34 @@ export class Interactions {
     this.transition(1);
   }
   transition(direction){
+    this.dates.cancel();
     this.cancel();
     this.snack?.close();
     this.redraw();
-    for(const el of [this.canvas,this.surface])el.animate([
-      {opacity:.2,transform:"translateX("+direction*8+"%)"},{opacity:1,transform:"none"}
-    ],{duration:motion(),easing:"cubic-bezier(.2,0,0,1)"});
+    // Drive both surfaces with the same frame. A composited Web Animation
+    // can retain a stale hit region in Chromium after rotating and going back.
+    const duration=motion(),start=performance.now();
+    if(!duration)return;
+    const step=now=>{
+      const t=Math.max(0,(now-start)/duration);
+      if(t>=1){this.stopTransition();return}
+      const remaining=(1-t)**3;
+      for(const el of [this.canvas,this.surface]){
+        el.style.opacity=String(1-.8*remaining);
+        el.style.transform="translateX("+direction*8*remaining+"%)";
+      }
+      this.slide=requestAnimationFrame(step);
+    };
+    step(start);
+  }
+  stopTransition(){
+    if(this.slide==null)return;
+    cancelAnimationFrame(this.slide);
+    this.slide=null;
+    for(const el of [this.canvas,this.surface]){
+      el.style.opacity="";
+      el.style.transform="";
+    }
   }
   back(){
     if(this.modal){this.cancel();this.modal.close();return true}
@@ -104,6 +135,7 @@ export class Interactions {
   }
   progress(value,edge){
     if(!this.canBack)return;
+    this.stopTransition();
     const p=Math.max(0,Math.min(1,value));
     if(this.modal){
       const panel=this.modal.shadowRoot?.querySelector("dialog");
@@ -127,8 +159,12 @@ export class Interactions {
     }
   }
   cancel(){
+    this.stopTransition();
     this.under?.remove();this.under=null;
-    for(const el of [this.canvas,this.surface]){el.style.transform="";el.style.borderRadius=""}
+    for(const el of [this.canvas,this.surface]){
+      el.style.transform="";
+      el.style.borderRadius="";
+    }
     const panel=this.modal?.shadowRoot?.querySelector("dialog");
     if(panel)panel.style.scale="";
   }
@@ -139,9 +175,10 @@ export class Interactions {
     const credits=hasWeather?[...new Set(["QWeather",...["current","daily","hourly"].flatMap(k=>weather?.[k]?.metadata?.attributions||[])])]:[];
     const stamp=JSON.stringify([enabled,this.page,board.width,board.height,board.mode,board.dpi,board.accent,screen.width,screen.height,screen.dpi,
       this.canvas.style.width,this.canvas.parentElement.clientWidth,this.canvas.parentElement.clientHeight,
-      layers.filter(l=>l.kind==="control"),credits,weather?.city,weather?.error]);
+      layers.filter(l=>["control","month","week","agenda"].includes(l.kind)),credits,weather?.city,weather?.error]);
     if(stamp===this.stamp)return;
     this.stamp=stamp;
+    this.dates.cancel();
     this.surface.replaceChildren();
     this.surface.inert=!enabled;
     this.controls(this.surface,board,enabled,this.page);
@@ -164,8 +201,23 @@ export class Interactions {
     if(!z)return;
     const clip=node(surface,"div",null,full+"overflow:hidden;clip-path:inset("+[f.y,w-f.x-f.w,h-f.y-f.h,f.x].map(v=>Math.max(0,v*z)+"px").join(" ")+")");
     for(const raw of board.layers){
-      if(raw.kind!=="control"||raw.hidden||raw.opacity===0||outside(raw,board))continue;
-      const l=adapt(raw,board,this.screen),[tag,title,width,height]=spec.controls[l.control];
+      if(raw.hidden||raw.opacity===0||outside(raw,board))continue;
+      if(raw.kind!=="control"){
+        if(!enabled||raw.kind!=="agenda"&&!(["month","week"].includes(raw.kind)&&calendarActive(raw)))continue;
+        const l=adapt(raw,board,this.screen);
+        const box=node(clip,"div",null,"position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none");
+        Object.assign(box.style,{left:l.x*z+"px",top:l.y*z+"px",width:l.w*z+"px",height:l.h*z+"px",
+          transform:"rotate("+(l.rotation||0)+"deg) scale("+[l.flipX?-1:1,l.flipY?-1:1]+")"});
+        box.dataset.control=l.id;box.dataset.kind=l.kind;
+        if(l.kind==="agenda")this.agenda.attach(box,l);
+        else this.dates.attach(box,l,z);
+        continue;
+      }
+      const l=adapt(raw,board,this.screen),[tag,title,baseWidth,height]=spec.controls[l.control];
+      // Preserve label proportions on compact date actions. Controls still
+      // occupy their author-defined bounds after viewport scaling.
+      const compact=l.control==="text"&&l.w/l.h<2.1;
+      const width=compact?Math.max(52,l.w*height/l.h):baseWidth;
       const x=(l.x+l.w/2)*z,y=(l.y+l.h/2)*z;
       const color=l.fill||board.accent,ink=contrast(color);
       const wrapper=node(clip,"div",null,"position:absolute;display:grid;place-items:center;");
@@ -179,6 +231,7 @@ export class Interactions {
       el.setAttribute("aria-label",l.text||l.name||title);
       if(tag.endsWith("-button")){
         el.style.width="100%";
+        if(compact)el.style.cssText+=";min-width:0;--md-text-button-leading-space:2px;--md-text-button-trailing-space:2px;";
         const span=node(el,"span",l.text||l.name||title,"overflow:hidden;white-space:nowrap;text-overflow:ellipsis");
         span.title=span.textContent;
       }else if(l.control==="chip"){el.label=l.text||l.name||title;el.selected=!!initial}
@@ -200,8 +253,29 @@ export class Interactions {
       case "home":this.navigate("home");break;
       case "back":this.back();break;
       case "dialog":this.dialog(l);break;
+      case "pickDate":this.dates.picker(l);break;
+      case "today":this.dates.choose(l,null);break;
+      case "addEvent":this.agenda.edit(l);break;
+      case "manageEvents":this.agenda.manage(l);break;
+      case "url":this.openLink(l.url);break;
       case "snackbar":this.notify(l.message||l.text);break;
     }
+  }
+  openLink(value){
+    const url=webAddress(value);
+    if(!url)return;
+    this.dialog({headline:label("在浏览器打开？","Open in browser?","在瀏覽器開啟？")},(body,actions,d)=>{
+      node(body,"strong",url.host,"display:block;direction:ltr;unicode-bidi:isolate;max-width:72vw");
+      node(body,"p",url.href,"font:13px/1.5 monospace;direction:ltr;unicode-bidi:isolate;max-width:72vw;max-height:32vh;overflow:auto");
+      node(actions,"md-filled-button",label("打开网页","Open website","開啟網頁")).onclick=async()=>{
+        d.close();
+        if(!this.embedded){window.open(url.href,"_blank","noopener,noreferrer");return}
+        try{
+          const result=await localEdit("browse",{url:url.href});
+          if(!result.ok)throw Error();
+        }catch{this.notify(label("无法打开网页","Cannot open website","無法開啟網頁"))}
+      };
+    });
   }
   notify(text){
     if(!this.snack){
@@ -226,6 +300,7 @@ export class Interactions {
     d.addEventListener("closed",()=>{
       if(this.modal!==d)return;
       d.remove();this.modal=null;this.report();
+      d.next?.();
       if(d.returnValue==="confirm"&&l.target)this.navigate(l.target);
     });
     d.show();this.report();
@@ -265,11 +340,14 @@ export class Interactions {
       // Both rectangles must include the same in-flight page translation and scale.
       const area=this.surface.getBoundingClientRect();
       if(!area.width||!area.height)return;
-      for(const el of this.surface.querySelectorAll("[data-control],md-text-button")){
+      // Disjoint arrow hit boxes must leave the title and body available
+      // to the host when the calendar itself has no gestures.
+      for(const el of this.surface.querySelectorAll("[data-control]:not([data-header-only]),[data-header-only] [data-calendar],md-text-button")){
         if(el.tagName==="MD-TEXT-BUTTON"&&el.closest("[data-control]"))continue;
         const r=el.getBoundingClientRect();
+        if(r.right<=area.left||r.bottom<=area.top||r.left>=area.right||r.top>=area.bottom)continue;
         rects.push([(r.left-area.left)/area.width,(r.top-area.top)/area.height,
-          (r.right-area.left)/area.width,(r.bottom-area.top)/area.height].map(v=>Math.round(v*10000)));
+          (r.right-area.left)/area.width,(r.bottom-area.top)/area.height].map(v=>Math.min(10000,Math.max(0,Math.round(v*10000)))));
       }
       const data=[seq,this.canBack?1:0,this.modal?1:0,...rects.flat()];
       fetch("./interaction.json?"+data.join(","),{cache:"no-store"}).catch(()=>{});

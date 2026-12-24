@@ -1,8 +1,9 @@
-import {draw,layoutFor,allLayers,outside} from "./render.js";
+import {draw,layoutFor,allLayers,outside,frameDue} from "./render.js";
 import {Interactions,pageFor} from "./interactions.js";
 import {usesDeviceStatus,weatherNeeds} from "./typography.js";
 import {catalog,starter} from "./templates.js";
 import {unpack} from "./pack.js";
+import {withSettings} from "./theme-settings.js";
 
 const $=id=>document.getElementById(id);
 const canvas=$("screen"),ctx=canvas.getContext("2d"),choices=$("presets"),file=$("open");
@@ -17,13 +18,14 @@ choices.setAttribute("aria-label",t("模板","Template"));
 if(!embedded)import("./controls.js");
 $("pick").firstElementChild.textContent=t("打开文件","Open");
 let doc,media=new Map(),screen,device=false,hold=null,stamp=0,busy=false;
-const flow=new Interactions(canvas,()=>{sync();paint()},embedded);
+const installed=new URLSearchParams(location.search).get("installed");
+const flow=new Interactions(canvas,()=>{sync();paint()},embedded,!!installed);
 const current=()=>pageFor(doc,flow.page);
 flow.previous=id=>{
   const prior=document.createElement("canvas");
   prior.width=screen.width;prior.height=screen.height;prior.dataset.live="";
   const board=pageFor(doc,id);
-  draw(prior.getContext("2d"),board,screen,hold||new Date(),media,false,snapshot());
+  draw(prior.getContext("2d"),board,screen,hold||new Date(),media,false,snapshot(),flow.frame(id),!hold);
   return {board,canvas:prior};
 };
 if(embedded)window.studioBack=(phase,value,edge)=>{
@@ -95,7 +97,7 @@ async function refreshWeather(){
 function paint(){
   refreshStatus();refreshWeather();
   delete canvas.dataset.engine;
-  draw(ctx,current(),screen,hold||new Date(),media,false,snapshot());
+  draw(ctx,current(),screen,hold||new Date(),media,false,snapshot(),flow.frame(),!hold);
   flow.sync(layoutFor(current(),screen),screen,true,weather);
   $("freeze").textContent=hold?t("实时","Live"):t("定格","Freeze");
   if(!busy)$("info").textContent=notice || screen.width+" × "+screen.height+" · "+(canvas.dataset.engine||"Canvas 2D");
@@ -184,7 +186,7 @@ async function openDesign(blob){
       for(const run of l.runs||[])delete run.font;
     }
     if(installed)next.typography=typography;
-    show(next,items,dispose);
+    show(installed?withSettings(next,settings):next,items,dispose);
     if(!imported.parentElement)choices.add(imported);
     imported.text=blob.name;choices.value="";
   }catch(err){dispose();throw err}
@@ -202,8 +204,8 @@ file.onchange=async()=>{
   }finally{file.disabled=choices.disabled=busy=false}
 };
 
-const installed=new URLSearchParams(location.search).get("installed");
 const typography={};
+let settings={};
 async function displayInstalled(){
   document.body.classList.add("installed");
   try{
@@ -222,6 +224,8 @@ async function displayInstalled(){
         document.fonts.add(await face.load());
       }
     }
+    const style=await fetch("./settings.json",{cache:"no-store"});
+    if(style.ok)settings=await style.json();
     const rules=await fetch("./typography.json");
     if(rules.ok){
       const settings=await rules.json();
@@ -246,12 +250,14 @@ async function displayInstalled(){
 }
 if(installed)displayInstalled();
 else pick();
-new ResizeObserver(()=>{if(doc)resize()}).observe(canvas.parentElement);
+// The viewport is explicitly sized by resize(). Observe its available
+// space so rotation and split-screen changes can switch artboards.
+new ResizeObserver(()=>{if(doc)resize()}).observe(canvas.parentElement.parentElement);
 function tick(now){
   if(doc&&!hold&&!busy&&!document.hidden){
     const board=layoutFor(current(),screen);
     const moving=canvas.dataset.textMoving||board.layers.some(l=>!l.hidden&&(l.kind==="video"||l.kind==="analog"||l.format?.includes("SSS"))&&!outside(l,board));
-    if(now-stamp>(moving?50:500)){
+    if(frameDue(canvas,now,stamp,moving)){
       paint();stamp=now;
     }
   }

@@ -8,6 +8,7 @@ import re
 import secrets
 
 import snapshots
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from flask import Blueprint, abort, g, redirect, render_template, request, send_file, url_for
@@ -17,7 +18,7 @@ KINDS = {"clock": "时钟", "calendar": "日历", "pro": "日历 Pro"}
 STATUS = {"draft": "草稿", "shared": "已共享", "pending": "已提交", "adopted": "已采纳", "rejected": "已驳回"}
 SHAPES = set("rect ellipse line polygon star triangle heart diamond arrow arc ring cross tag bubble wave path".split())
 SURFACE_SHAPES = (SHAPES - {"line", "arc", "ring", "path"}) | {"motif"}
-ELEMENTS = SHAPES | set("weather control status text field analog month week image video progress motif material".split())
+ELEMENTS = SHAPES | set("weather control status text field analog month week agenda image video progress motif material".split())
 MEDIA_LIMIT = 80 * 1024 * 1024
 LAYER_KEYS = set("""id kind name x y w h rotation opacity fill stroke strokeWidth radius gradient angle
     locked hidden text field format size weight font align italic spacing lines shadow blur anchorX anchorY
@@ -34,9 +35,11 @@ EXTRA = {key for group in SPEC.values() for key in group}
 LAYER_KEYS.update(EXTRA)
 INTERACTION = json.loads((Path(__file__).parent / "static" / "interaction-spec.js").read_text(
     encoding="utf-8").removeprefix("export default "))
-CONTROL = {"control","action","target","message","headline","confirm","initial"}
+STYLE = json.loads((Path(__file__).parent / "static" / "style-spec.js").read_text(
+    encoding="utf-8").removeprefix("export default "))
+CONTROL = {"control","action","target","message","headline","confirm","initial","url"}
 WEATHER = {"weatherSource","forecastIndex"}
-LAYER_KEYS.update(CONTROL | WEATHER)
+LAYER_KEYS.update(CONTROL | WEATHER | {"bindings","dateGroup"})
 LAYOUT = {"width","height","dpi","mode","background","accent","layers"}
 
 
@@ -51,11 +54,13 @@ def validate_element(layer):
             ok = type(value) is bool
         elif field == "color":
             ok = color(value)
+        elif field == "text":
+            ok = isinstance(value, str) and len(value.encode("utf-16-le")) <= limit * 2
         elif isinstance(field, dict):
             ok = isinstance(value, str) and value in field
         else:
             ok = number(value, field, limit)
-            if key in ("petals","interval","segments"):
+            if key in ("petals","interval","segments","agendaRows"):
                 ok = ok and type(value) is int
         require(ok, label+" 参数无效")
     if "weekStart" in layer:
@@ -188,6 +193,39 @@ def references(doc):
             if v and re.fullmatch("[a-f0-9]{64}", v)}
 
 
+def web_address(raw):
+    if (not isinstance(raw, str) or len(raw.encode("utf-16-le")) > 4096 or
+            re.search(r"[\s\\\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", raw)):
+        return False
+    try:
+        url = urlsplit(raw)
+        return (url.scheme in ("http","https") and bool(url.hostname) and "@" not in url.netloc
+                and url.port != 0 and "%" not in url.netloc and not re.search('[<>"^|]', url.netloc))
+    except ValueError:
+        return False
+
+
+def validate_bindings(layer, bindings):
+    table = layer.get("bindings", {})
+    require(isinstance(table, dict))
+    if not table:
+        return
+    rules = {}
+    for spec in (STYLE, SPEC):
+        for group, props in spec.items():
+            if group == "*" or layer["kind"] in group.split():
+                rules.update(props)
+    for prop, item in table.items():
+        require(prop in rules and prop != "motif", "此属性不可绑定")
+        require(isinstance(item, dict) and set(item) == {"id","label"})
+        key, label = item["id"], item["label"]
+        require(isinstance(key, str) and re.fullmatch("[a-zA-Z0-9_-]{1,48}", key))
+        require(isinstance(label, str) and label.strip() and len(label.encode("utf-16-le")) <= 96)
+        setting = (prop, label, rules[prop])
+        require(bindings.setdefault(key, setting) == setting, "共用设置的属性和名称必须一致")
+        require(len(bindings) <= 64, "最多 64 项主题设置")
+
+
 def validate(doc):
     require(isinstance(doc, dict))
     pages = doc.get("pages", [])
@@ -202,7 +240,9 @@ def validate(doc):
                 and page["id"] not in ids and isinstance(page.get("name"),str) and 1<=len(page["name"])<=48)
         ids.add(page["id"])
         validate_layout({**main, **{k:page[k] for k in LAYOUT}}, page)
+    bindings = {}
     for layer in layers_of(doc):
+        validate_bindings(layer, bindings)
         if "target" in layer:
             require(layer["target"] in ids, "目标页面不存在")
 
@@ -235,11 +275,19 @@ def validate_board(doc):
         require(layer["kind"] in ELEMENTS and re.fullmatch("[a-zA-Z0-9_-]{1,48}", layer["id"]))
         require(layer["id"] not in seen, "重复的图层编号")
         seen.add(layer["id"])
+        if "dateGroup" in layer:
+            require(layer["kind"] in ("month","week","agenda","field") or
+                    (layer["kind"] == "control" and layer.get("action") in ("pickDate","today","addEvent","manageEvents")))
+            require(isinstance(layer["dateGroup"], str) and re.fullmatch("[a-zA-Z0-9_-]{1,32}", layer["dateGroup"]))
         if layer["kind"] == "control":
             require(layer.get("control") in INTERACTION["controls"] and layer.get("action") in INTERACTION["actions"])
             require(type(layer.get("initial",0)) is int and 0<=layer.get("initial",0)<=(100 if layer["control"]=="slider" else 1))
             for key, limit in (("text",80),("message",200),("headline",80),("confirm",32)):
                 require(isinstance(layer.get(key,""),str) and len(layer.get(key,"")) <= limit)
+            if layer["action"] == "url":
+                require(web_address(layer.get("url")), "请输入有效的 HTTP 或 HTTPS 网址")
+            else:
+                require("url" not in layer)
             if layer["action"] in ("open","replace"):
                 require(isinstance(layer.get("target"),str))
             elif "target" in layer:

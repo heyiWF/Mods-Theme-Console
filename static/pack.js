@@ -1,4 +1,5 @@
 import spec from "./interaction-spec.js";
+import {bindingIndex,canLinkDate,validGroup,webAddress} from "./theme-settings.js";
 import {validText,fontRefs} from "./typography.js";
 import {validElement} from "./elements.js";
 import {names,supportsSurface,allLayers} from "./render.js";
@@ -30,6 +31,7 @@ function checkDocument(doc){
       for(const hash of checkBoard({...doc,...wide},ids))needed.add(hash);
     }
   }
+  bindingIndex(doc);
   return needed;
 }
 function checkBoard(doc,targets){
@@ -47,6 +49,9 @@ function checkBoard(doc,targets){
     expect(l&&typeof l.kind==="string"&&typeof l.id==="string"&&!ids.has(l.id));
     expect(Object.hasOwn(names,l.kind)&&/^[a-zA-Z0-9_-]{1,48}$/.test(l.id));
     expect(validElement(l)&&validText(l));
+    if("dateGroup" in l)expect(canLinkDate(l)&&validGroup(l.dateGroup));
+    if(l.kind==="control"&&l.action==="url")expect(webAddress(l.url));
+    else expect(!("url" in l));
     if(l.kind==="control"){
       expect(Object.hasOwn(spec.controls,l.control)&&Object.hasOwn(spec.actions,l.action));
       expect(Number.isInteger(l.initial??0)&&inRange(l.initial??0,0,l.control==="slider"?100:1));
@@ -67,7 +72,7 @@ function checkBoard(doc,targets){
     ids.add(l.id);
     expect(inRange(l.x,-16384,16384)&&inRange(l.y,-16384,16384)&&inRange(l.w,1,16384)&&inRange(l.h,1,16384));
     for(const [key,value] of Object.entries(l)){
-      if(key==="runs")continue;
+      if(key==="runs"||key==="bindings"||key==="url")continue;
       if(key==="stops"){
         expect(validColor(l.gradient)&&Array.isArray(value)&&value.length<=14);
         let last=0;

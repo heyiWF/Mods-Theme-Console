@@ -85,11 +85,65 @@ class WorkshopTest(unittest.TestCase):
     def test_interactive_samples(self):
         from pathlib import Path
         from workshop import validate
-        for name in ("weather-clock.mods", "weather-pro.mods"):
+        for name in ("weather-clock.mods", "weather-pro.mods", "planner-calendar.mods",
+                     "planner-clock.mods", "planner-pro.mods"):
             package = (Path(__file__).parent / "docs" / name).read_bytes()
             self.assertEqual(package[:8], b"MODS/1\r\n")
             self.assertEqual(int.from_bytes(package[8:12], "little"), len(package)-12)
             validate(json.loads(package[12:])["doc"])
+
+    def test_planner_and_shared_style_bindings_round_trip(self):
+        from workshop import validate
+        ink = {"id": "mainInk", "label": "日历颜色"}
+        month = dict(id="cal", kind="month", x=10, y=20, w=340, h=300,
+                     swipe=True, dateGroup="week_1", showTitle=True, showArrows=True,
+                     showJump=True, titleSize=23, titleFormat="yyyy年M月", bindings={"fill": ink})
+        agenda = dict(id="list", kind="agenda", x=10, y=325, w=340, h=120,
+                      agendaRows=4, agendaTime=True, agendaLines=False, agendaEmpty="暂无日程",
+                      dateGroup="week_1", bindings={"fill": ink})
+        button = dict(id="add", kind="control", control="filled", action="addEvent",
+                      x=100, y=450, w=120, h=48, dateGroup="week_1")
+        wide = dict(width=800,height=360,dpi=160,mode="fit",accent="#112244",background="#ffffff",
+                    layers=[dict(id="week",kind="week",x=0,y=0,w=500,h=80,swipe=True,bindings={"fill":ink})])
+        field = dict(self.doc["layers"][0],format="{Tyme.印度阴阳历.全称} / {Tyme.节日.全部}",dateGroup="week_1")
+        layers = [month,agenda,button,field]
+        pages = [dict(wide,id="more",name="更多",layers=[dict(button,action="manageEvents")])]
+        response = self.save(1, layers=layers, landscape=wide, pages=pages)
+        self.assertEqual(200, response.status_code, response.data)
+        saved = self.client.get(self.path+"/thumbnail").json["doc"]
+        self.assertEqual(layers, saved["layers"])
+        self.assertEqual(wide, saved["landscape"])
+        self.assertEqual(pages, saved["pages"])
+        for bad in (dict(month, swipe=1), dict(month,titleFormat="M"*81), dict(month,showTitle=None),
+                    dict(month,dateGroup="outside group"), dict(month,titleSize=0), dict(agenda,agendaRows=0),
+                    dict(agenda,agendaRows=1.5), dict(agenda,showTitle=True), dict(button,action="home"),
+                    dict(button,bindings={"action":ink}), dict(month,bindings={"fill":{"id":"","label":"bad"}}),
+                    dict(month,bindings={"fill":dict(ink, label=" ")}),
+                    dict(month,bindings={"fill":dict(ink,extra=True)}), dict(month,bindings=[]),
+                    dict(month,bindings={"opacity":ink}), dict(month,bindings={"fill":dict(ink,label="不同名称")})):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate(dict(self.doc,layers=[bad],landscape=wide))
+        many = [dict(month,id=f"l{i}",bindings={"fill":dict(ink,id=f"s{i}")}) for i in range(65)]
+        validate(dict(self.doc,layers=many[:-1]))
+        with self.assertRaises(ValueError):
+            validate(dict(self.doc,layers=many))
+
+    def test_link_is_explicit_and_not_an_arbitrary_target(self):
+        from workshop import validate
+        link = dict(id="link",kind="control",control="outlined",action="url",x=1,y=2,w=80,h=50)
+        for url in ("http://example.org/", "https://example.org:5443/item?a=1#b",
+                    "https://例子.测试/日期", "https://example.org/" + "a"*512):
+            validate(dict(self.doc,layers=[dict(link,url=url)]))
+        for url in (None, 3, "", "javascript:alert(1)", "file:///tmp/x", "https:////", "//example.org",
+                    "http://u:p@example.org/", "intent://open", "https://host:99999", "http://host:0",
+                    "https://exa mple.org/", "https://example.org/\\abc", "https://example.org/\nnext",
+                    "https://example.org/"+"x"*2048):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate(dict(self.doc,layers=[dict(link,url=url)]))
+        for bad in (dict(link,action="home",url="https://example.org"),
+                    dict(link,url="https://example.org",target="home"), dict(self.doc["layers"][0],url="https://example.org")):
+            with self.assertRaises(ValueError):
+                validate(dict(self.doc,layers=[bad]))
 
     def test_interactive_pages_and_forecasts(self):
         button = dict(id="go", kind="control", control="filled", text="Weather", x=12, y=12, w=132, h=48,
@@ -225,6 +279,21 @@ class WorkshopTest(unittest.TestCase):
                   layer("week", direction="vertical", weekStart=6, rotateFields=True, interval=2),
                   layer("month", showLunar=True), layer("motif", motif="bloom", petals=5)]
         self.assertEqual(self.save(1, description="作者简介", layers=layers).json["rev"], 2)
+
+    def test_time_separator_options_only_apply_to_fields(self):
+        clock = dict(id="time", kind="field", x=0, y=0, w=330, h=100, format="时间：HH:mm:ss",
+                     blinkColon=True, colonBlinkRate="one_second",
+                     bindings={"blinkColon": {"id":"blink", "label":"闪烁"},
+                               "colonBlinkRate": {"id":"rate", "label":"频率"}})
+        for invalid in (dict(blinkColon=1), dict(blinkColon="true"), dict(colonBlinkRate=500),
+                        dict(colonBlinkRate="fast"), dict(kind="text", bindings={}),
+                        dict(kind="week", bindings={})):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.save(1, layers=[dict(clock, **invalid)]).status_code, 400)
+        for rev,rate in enumerate(("one_second", "half_second"), start=1):
+            clock["colonBlinkRate"] = rate
+            self.assertEqual(self.save(rev, layers=[clock]).json["rev"], rev+1)
+            self.assertEqual(self.client.get(self.path+"/thumbnail").json["doc"]["layers"], [clock])
 
     def test_text_runs_use_utf16_and_reject_untrusted_properties(self):
         item = dict(self.doc["layers"][0], kind="text", text="A🌙B", role="supporting",

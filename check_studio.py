@@ -8,6 +8,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 from check_stack import BASE, API, catalog
+from check_extensions import verify_extensions, verify_planner_samples
 
 
 RENDER_CHECK = r"""async () => {
@@ -219,6 +220,7 @@ def main():
         result = sample.evaluate("window.studioResult")
         assert result[0] == "PASS" and result[1][0] == "WebGL 2", result
         sample.close()
+        verify_planner_samples(browser, BASE)
         admin = login(browser, "admin", os.environ["OPS_BOOTSTRAP_PASSWORD"], errors)
         for locale, title in [("en-US", "Themes"), ("zh-TW", "主題管理"), ("zh-CN", "主题管理")]:
             admin.locator(".language .mods-trigger").click()
@@ -226,6 +228,7 @@ def main():
             expect(admin.locator("html")).to_have_attribute("lang", locale)
             expect(admin.locator("h1")).to_have_text(title)
         verify_editor_tools(admin)
+        verify_extensions(admin, BASE)
         admin.goto(BASE + "/users")
         password = secrets.token_urlsafe(24)
         for name in ["designer1", "designer2", "ops"]:
@@ -319,6 +322,13 @@ def main():
                 peer.goto(owner.url)
                 peer.locator("[data-key=宜]").click()
                 peer.fill("[data-prop=format]", "宜 · {宜}")
+                peer.locator("[data-key=秒钟]").click()
+                peer.locator("[data-prop=blinkColon]").check()
+                peer.locator("[data-prop=colonBlinkRate]").select_option("one_second",force=True)
+                peer.locator("[data-bind-property]").click()
+                peer.locator("[data-binding=property]").select_option("blinkColon",force=True)
+                peer.locator("[data-binding=name]").fill("时钟冒号")
+                peer.locator("[data-binding=save]").click()
                 peer.locator("#save").click()
                 peer.locator("#state").filter(has_text="已保存").wait_for()
                 owner.reload()
@@ -397,6 +407,9 @@ def main():
             assert set(doc["previews"]) == {"portrait", "landscape"}
             if kind == "clock":
                 assert doc["landscape"]["width"] > doc["landscape"]["height"]
+                assert any(l.get("blinkColon") and l.get("colonBlinkRate") == "one_second"
+                           and l["bindings"]["blinkColon"]["label"] == "时钟冒号"
+                           for l in doc["layers"])
             details = ops.request.get(f"{API[product]}/v2/catalog").json()
             meta = next(x["details"] for x in details["items"] if x["manifest"]["id"] == m["id"])
             assert meta["description"] == "简介 " + kind

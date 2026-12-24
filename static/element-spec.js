@@ -1,4 +1,8 @@
 export default {
+ "field": {
+  "blinkColon": ["时间冒号闪烁", "bool", false],
+  "colonBlinkRate": ["闪烁频率", {"half_second":"亮 0.5 秒，灭 0.5 秒","one_second":"亮 1 秒，灭 1 秒"}, "half_second"]
+ },
  "status": {
   "indicator": ["状态类型", {"network":"网络状态","battery":"电池电量"}, "network"],
   "iconSet": ["图标风格", {"material":"Material","android":"Material Android","lucide":"Lucide"}, "material"]
@@ -100,6 +104,7 @@ export default {
   "tail": ["指针尾长", 0, 25, 5]
  },
  "month week": {
+  "swipe": ["允许横滑翻页", "bool", false],
   "weekdays": ["星期标题", "bool", true],
   "weekendInk": ["周末颜色", "color", "fill"],
   "todayMark": [
@@ -128,6 +133,11 @@ export default {
   "detailInk": ["副行颜色", "color", "fill"]
  },
  "month": {
+  "showTitle": ["显示月份标题", "bool", false],
+  "titleFormat": ["标题格式", "text", 80, "yyyy年M月"],
+  "titleSize": ["标题字号", 6, 120, 19],
+  "showArrows": ["切换月份箭头", "bool", false],
+  "showJump": ["跳转日期按钮", "bool", false],
   "adjacent": ["相邻月份", "bool", false],
   "compact": ["按周数紧凑排列", "bool", false]
  },
@@ -140,6 +150,12 @@ export default {
    },
    "horizontal"
   ]
+ },
+ "agenda": {
+  "agendaRows": ["可见日程行数", 1, 12, 3],
+  "agendaEmpty": ["无日程时显示", "text", 80, "暂无日程"],
+  "agendaTime": ["显示日程时间", "bool", true],
+  "agendaLines": ["显示分隔线", "bool", true]
  },
  "progress": {
   "period": [

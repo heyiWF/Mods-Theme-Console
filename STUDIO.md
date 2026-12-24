@@ -96,8 +96,8 @@ upgrade 在更新代码前备份。若网络不可用，先保留备份和运行
 
 1. 在面板中点「导出 → 离线预览包 .mods」。预览包带有全部图层和被引用的原始素材，包含隐藏层。导出前检查图片、字体和视频的授权，避免分享私人素材。
 2. 复制文件到设备。ClockMods Ultimate 和 Ultimate Compose 在时钟或日历主题商店中点「预览」，CalendarMods Pro 在主题商店中点「预览」。用「打开文件」选择刚才的文件。没有外部素材的图层 JSON 也可直接打开。也能在本机或 HTTPS 面板下用浏览器打开 `/static/player.html`，文件留在设备上。
-3. 默认按原画板显示。点「设备比例」检查当前屏幕长宽比，点「定格」暂停时间与视频。主题元素仅用于展示。选择另一套模板或退出预览不会改动现用主题。
-4. 预览器使用应用内置的 WebView 模块、Tyme 快照和着色器，禁止 WebView 联网和页面跳转，没有 JavaScript 原生接口。文件只携带数据，不接收脚本或外部资源地址。WebGL 2 不可用时用 CPU 参考算法。预览上限为 420 万像素和单边 4096 像素，超出时等比降低采样密度。图片和视频首帧合计解码面积超过 3200 万像素时会拒绝打开。设备字体、WebView、色彩管理和视频解码能力仍可能造成差异。
+3. 默认按原画板显示。点「设备比例」检查当前屏幕长宽比，点「定格」暂停时间与视频。可在本次预览内翻页、选日期、试用控件和增删临时日程。选择另一套模板或退出预览不会改动现用主题。
+4. 预览器使用应用内置的 WebView 模块、Tyme 快照和着色器，禁止 WebView 联网和页面跳转，没有 JavaScript 原生接口。文件只携带数据，禁止脚本或远程素材。控件可以携带 HTTP(S) 网页地址，用户确认后单独交给系统打开。WebGL 2 不可用时用 CPU 参考算法。预览上限为 420 万像素和单边 4096 像素，超出时等比降低采样密度。图片和视频首帧合计解码面积超过 3200 万像素时会拒绝打开。设备字体、WebView、色彩管理和视频解码能力仍可能造成差异。
 5. Android 主题商店默认离线。预览不会安装主题，不会把项目上传到服务器。原生时钟、日历和桌面小组件的兼容模板仍只读取其支持的字段。上架后，完整设计保存在下文的版本化接口。
 
 `.mods` 首部依次是 8 字节 ASCII `MODS/1\r\n`、4 字节小端无符号 JSON 长度、UTF-8 JSON（`doc`、`kind`、`resources`），然后按小写 SHA-256 字典序拼接素材。每项记录 MIME 与字节数。资源最多 80 个、合计不超过 80 MiB，元数据最多 1 MiB。解析时检查版本、尺寸、参数范围、资源长度和摘要。素材摘要只检测完整性，不代表作者身份。打开失败时保留上一份预览。
@@ -116,7 +116,13 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 
 交互测试会点击已安装主题中的控件，通过 AndroidX 返回分发器检查页面预览、取消、关闭弹窗和回退。系统边缘手势的视觉效果需要在开启手势导航的设备上另行检查。要验证和风天气直连，请在构建时指定 `-Pqweather.file`，并使用以 `org.mods.accept.` 开头的独立测试包名。ClockMods 用 `-Pclockmods.auditApplicationId`，CalendarMods 用 `-Pcalendarmods.applicationId`。在 `adb shell am instrument` 命令中追加 `-e checkWeather true`，测试会实际查询北京、读取实况和两类预报、绘制图标并恢复原选城。请求计入和风天气用量，默认跳过联网步骤。
 
-网页 CI 和 Android 验收共用 `tests/studio-test.js`。固定样图剔除了字体和动态内容，在 360 × 800 画板的 35 处检查玻璃与背景的 RGB 值，并比较四种几何设置下 WebGL 2 与参考渲染器的像素。更改算法或样图时先检查视觉结果，再考虑调整基准。单个通道误差上限为 12，平均误差上限为 3。此检查不覆盖所有显卡和设备字体。
+日程与主题样式验收仅在包名以 `org.mods.accept.studio` 开头的独立测试包中启用。使用空白测试数据，确保 2032 年 2 月 29 日没有手动日程。测试从 1 月 31 日横滑到闰日，通过弹窗添加，再修改和删除日程，同时验证样式面板的取消、保存、单项重置和主题隔离。ClockMods 在同一安装上依次用 `-e kind calendar`、`-e kind clock`、`-e kind calendar` 启动三次仪器测试。两次启动之间保留应用数据，以检查上一次进程退出时的删除是否已经落盘。CalendarMods Pro 用 `-e kind pro`。
+
+网页 CI 和 Android 验收共用 `tests/studio-test.js`。时间混排测试在实际 Canvas 中隔离冒号墨迹，逐行查找上下边界。切换相邻数字的样式后，冒号相对公共基线的偏移变化应小于 0.01 像素，墨迹中点与冒号自身行框中线的偏差不超过 1.5 像素。参见[字体样例](docs/planner-colons.png)。
+
+仅动态字段 `field` 接受可选的 `blinkColon` 布尔值和 `colonBlinkRate` 枚举。缺省分别为 `false`、`half_second`。半周期为 500 ms，选择 `one_second` 时为 1000 ms。解析格式时先标出时间分隔符，绘制时根据系统时间跳过熄灭阶段的填充及描边，排版和跑马灯宽度始终保留。定格及静态导出常亮。两项均支持属性绑定。测试包含相邻帧、整秒切换动画、混合文字、格式更改、导出回读和客户端真实画布的明暗变化。
+
+固定样图剔除了字体和动态内容，在 360 × 800 画板的 35 处检查玻璃与背景的 RGB 值，并比较四种几何设置下 WebGL 2 与参考渲染器的像素。更改算法或样图时先检查视觉结果，再考虑调整基准。单个通道误差上限为 12，平均误差上限为 3。此检查不覆盖所有显卡和设备字体。
 
 增强算法移植和修改了 [Kyant 的圆角距离场与圆弧透镜](https://github.com/Kyant0/AndroidLiquidGlass/blob/28df770f7a7b4e5aec58b3a27e4e242c72739625/backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt)，并参考 [LiquidGlass 的色散处理](https://github.com/Abdullajon1881/LiquidGlass/blob/72ad05c49628ea2270116b2943629cd81c0cc496/liquidglass-core/src/main/kotlin/dev/liquidglass/core/LiquidGlassShaders.kt) 和 [StarKnightt 的 WebGL 折射和反射](https://github.com/StarKnightt/liquid-glass/blob/5ed54a1a2c38390034121a79e1b81afeaf709e53/src/components/ui/liquid-glass.tsx)。固定版本、修改说明和许可随预览器分发，见 [来源和声明](static/GLASS-NOTICES.txt) 与 [Apache 2.0](static/GLASS-APACHE.txt)。
 
@@ -124,9 +130,9 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 
 编辑时按画板坐标选择和移动控件。进入预览后，由 `static/interactions.js` 为编辑器、离线包和已安装主题共用页面栈与 Material Web 控件。旧版 `material` 图层仍为静态图形，新增 `control` 图层才执行动作。对话框使用 Material Web 的 md-dialog，应用内短通知使用 MDC Snackbar。组件和图标由 `tools/material` 的锁文件构建，许可见 `static/COMPONENT-NOTICES.txt`。重新生成时在该目录运行 `pnpm install --frozen-lockfile --ignore-scripts` 和 `node build.mjs`，再从仓库根目录运行 `node sync-player.mjs --write` 并追加三个 Android 工作树的路径。
 
-首页 ID 固定为 `home`。可选 `pages` 数组最多 15 项，每项使用唯一 `id`、`name` 和横竖布局，语言、简介和原生模板由项目共享。每个方向沿用单板限制，全稿仍有 512 KiB 上限。所有页面的素材一起校验、发布和安装。跳转只接受项目内页面 ID，动作与控件名单见 `static/interaction-spec.js`。同一页面的控件值在本次预览中保留，重开后恢复初始值。返回历史最多 32 项，保留首页。Android 仅在有弹窗或子页时拦截返回，根页面由宿主处理。
+首页 ID 固定为 `home`。可选 `pages` 数组最多 15 项，每项使用唯一 `id`、`name` 和横竖布局，语言、简介和原生模板由项目共享。每个方向沿用单板限制，全稿仍有 512 KiB 上限。所有页面的素材一起校验、发布和安装。页面跳转只接受项目内页面 ID。网页动作单独校验地址并显示确认框。动作与控件名单见 `static/interaction-spec.js`。同一页面的控件值在本次预览中保留，重开后恢复初始值。返回历史最多 32 项，保留首页。Android 仅在有弹窗或子页时拦截返回，根页面由宿主处理。
 
-天气数据由 Android 原生层直接向和风天气请求，见 [客户端配置](README.md#studio-天气服务)。WebView 只读取同源拦截的本地 JSON。主题无法指定查询位置、网络地址或脚本。城市为客户端本地选择，主题包不包含天气数据或凭据。
+天气数据由 Android 原生层直接向和风天气请求，见 [客户端配置](README.md#studio-天气服务)。WebView 只读取同源拦截的本地 JSON。天气字段无法指定查询位置、服务地址或脚本。城市为客户端本地选择，主题包不包含天气数据或凭据。
 
 | 分类 | 可调整的内容 |
 | --- | --- |
@@ -148,7 +154,7 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 ### 选区样式、分类与溢出
 
 1. 选中一个文本框或动态字段，在右侧内容框中拖选字符。用出现的「选区字体」「选区字号」等工具调整字体、字号、字重、斜体和颜色。下方的小标签可重新选中已有片段。「清除选区样式」会让该段继承图层设置。也可在选中一段后直接从商店或本机导入字体。
-2. 例如输入 `HH:mm:ss`，选中 `HH` 使用字体 A 和 64 dp，再选中 `mm` 使用字体 B 和 46 dp。选择一个 H 时会扩展到完整的 HH 标记。相同规则适用于 `{宜}` 等长度随日期变化的字段。运行时按实际字体测量 0 和冒号的字形中心，自动对齐时间分隔符，保留普通标点的位置。
+2. 例如输入 `HH:mm:ss`，选中 `HH` 使用字体 A 和 64 dp，再选中 `mm` 使用字体 B 和 46 dp。选择一个 H 时会扩展到完整的 HH 标记。相同规则适用于 `{宜}` 等长度随日期变化的字段。运行时只用冒号自己的最终字样和字号测量半角或全角时间分隔符。以共用的字母基线为起点，偏移为 `(字形上伸 - 字形下伸) / 2 - 0.35 × 冒号字号`。上下行距平分，左右数字的字形、字体和字号不参与计算。相同位置用于测量、填充和描边，普通标点位置不变。
 3. 在「文字类别」中确认自动识别结果。多个日期与时间标记混排时，按第一个可识别标记归类。可指定时间、日期或辅助文字。一个图层对应一类。需要按两类独立切换时可拆成两个图层。
 4. 动态字段默认在超宽时滚动，普通文本默认压缩。可改成滚动、换行、压缩或省略号。滚动速度默认为每秒 40 dp，起始停顿 1000 ms，尾部间隔取 24 dp 与字号的 1.5 倍中的较大值。短文本静止。指定模拟时间时会定格，点「实时」检查滚动与内容切换。
 5. 作者可指定淡入淡出、上滑、下滑、右滑、缩放、翻转、扫描或无动画。为避免频闪，包含毫秒标记的图层不做逐次切换动画。客户端在主题文字设置中展开时间、日期或辅助文字，可分别覆盖该类的字体、字号比例和动画。专用字体优先，其次为手动选择的中文和非中文字体，未手动替换时采用选区和图层推荐。单独调大小或动画会保留推荐字体。
@@ -188,6 +194,12 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 | Ctrl 或 ⌘ + [ / ] | 置于底层、置于顶层 |
 | [ 或 ] / Delete / Esc | 调整层级、删除、结束预览或清除选择 |
 
+## 日历、日程和主题专属设置
+
+见[完整操作步骤、示例与字段约定](docs/studio-interactive.md)。交互模板生成独立图层。页面和日期组决定选择状态，竖横画板使用相同组名可延续选择。日程通过本地只读查询和受限写入请求与 Android 交互，预览使用临时内存。现有画板缺省不开翻页和月份标题。
+
+`static/style-spec.js` 和 `static/element-spec.js` 是通用样式与组件属性的规则表。保存、导出和客户端安装分别验证图层绑定。Android 从安装包内置规则构建表单，保存按主题 ID 隔离的覆盖值。只有设置 ID、属性和类型仍匹配的值会被应用。原稿与发布包不随调整而改写。
+
 ## 动态字段
 
 日期标记参考 ClockMods DateFormatter，采用固定标记匹配。文字用单引号包围，连续两个单引号输出一个单引号。最长 200 个字符，无脚本执行。日历字段采用当前浏览器本地时间。可设定 1901–2099 年的测试时间。星期和月份支持简中、繁中、英语、日语和韩语，历法详情沿用 Tyme 的名称。
@@ -201,7 +213,9 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 | 宜 {宜} / 忌 {忌} | 黄历宜忌，可替换为时宜、时忌 |
 | {干支年} {干支月} {干支日} {时辰} | 干支与时辰 |
 
-字段下拉框可插入所有预设。节日、假日、当日节气、三伏、数九等在不适用时为空。历法库为 heyiWF/Tyme-Enhanced 的 docs/tyme.mjs 快照，保留 [MIT 许可](static/TYME-LICENSE.txt)，在浏览器本地计算。
+字段下拉框可插入所有预设。节日、假日、当日节气、三伏、数九等在不适用时为空。Tyme-Enhanced 扩展在本地计算，保留[代码许可](static/TYME-LICENSE.txt)和[数据来源说明](static/TYME-SOURCES.md)。
+
+本版离线快照取自 [Tyme-Enhanced 的 cc7af68](https://github.com/heyiWF/Tyme-Enhanced/tree/cc7af68d66ff1968e067a3136943310860fe9568)。复核时，将该版本解压到独立目录并运行 `node tools/sync-tyme.mjs --check <解压目录>`。更新时先用 `node tools/sync-tyme.mjs --write ../Tyme-Enhanced` 生成兼容旧 WebView 的快照，再用 `--check` 核对并执行 `node tests/tyme-fields.mjs`，同时更新这里的版本链接。
 
 ## 屏幕模拟及发布协议
 
