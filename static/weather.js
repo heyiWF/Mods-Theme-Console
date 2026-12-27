@@ -103,12 +103,23 @@ export function weatherText(key,weather,locale){
   if(path.endsWith("compass"))return localized(String(v).toLowerCase(),compass,locale);
   return String(v);
 }
+// v1 reports a condition independent of daylight. Use the location's local
+// timestamps and the same 07:00–19:00 daytime window as the native clock.
+const nightIcons={100:"150",101:"151",102:"152",103:"153",300:"350",301:"351",406:"456",407:"457"};
+export function weatherIconCode(source,row){
+  const code=String(row?.condition?.code??"");
+  if(!Object.hasOwn(icons,code))return "999";
+  if(!Object.hasOwn(nightIcons,code))return code;
+  if(source==="nighttime")return nightIcons[code];
+  const local=source==="current"?row.validTime:source==="hourly"?row.forecastTime:null;
+  const hour=/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d/.exec(local)?.[1];
+  return hour&&(hour<"07"||hour>="19")?nightIcons[code]:code;
+}
 const cache=new Map();
 export function weatherIcon(c,l,weather){
   const i=l.forecastIndex-1,source=l.weatherSource;
   const row=source==="current"?weather?.current:source==="hourly"?weather?.hourly?.hours?.[i]:weather?.daily?.days?.[i]?.[source];
-  const code=row?.condition?.code;
-  const key=Object.hasOwn(icons,code)?String(code):"999";
+  const key=weatherIconCode(source,row);
   if(!cache.has(key))cache.set(key,icons[key].map(path=>new Path2D(path)));
   const d=Math.min(l.w,l.h);
   c.translate((l.w-d)/2,(l.h-d)/2);c.scale(d/16,d/16);

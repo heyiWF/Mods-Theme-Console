@@ -185,6 +185,18 @@
     weather.weatherText("逐日1.民用晨光",samples)==="05:49"&&
     weather.weatherText("逐日3.夜间结束时间",samples)==="07:00"&&
     /^\d{4}-\d{2}-\d{2}$/.test(weather.weatherText("逐日1.日期",samples)),"weather labels");
+  const clear={condition:{code:"100"},validTime:"2026-12-27T19:00+08:00",forecastTime:"2026-12-28T07:00+08:00"};
+  const iconCode=weather.weatherIconCode;
+  expectText(iconCode("current",clear)==="150"&&iconCode("hourly",clear)==="100"&&
+    iconCode("current",{...clear,validTime:"2026-12-27T18:59-05:00"})==="100"&&
+    iconCode("hourly",{...clear,forecastTime:"2026-12-28T06:59-05:00"})==="150"&&
+    iconCode("nighttime",clear)==="150"&&iconCode("daytime",clear)==="100"&&
+    weather.weatherText("实况.图标代码",{current:clear})==="100","local day and night icons");
+  expectText(iconCode("current",{condition:{code:"100"}})==="100"&&
+    iconCode("nighttime",{condition:{code:"300"}})==="350"&&
+    iconCode("nighttime",{condition:{code:"305"}})==="305"&&
+    iconCode("nighttime",{condition:{code:"150"}})==="150"&&
+    iconCode("current",null)==="999","weather icon fallbacks");
   const weatherLayer={kind:"field",format:"'{实况.天气}' {逐日7.最高温} {逐时24.温度}"};
   expectText(typography.weatherNeeds(weatherLayer).join()==="daily,hourly","weather dependencies");
   const icon={id:"sun",kind:"weather",weatherSource:"hourly",forecastIndex:24,x:0,y:0,w:56,h:56};
