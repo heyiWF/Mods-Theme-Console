@@ -172,22 +172,21 @@ export class Interactions {
     this.screen=screen;this.locale=board.locale;this.enabled=enabled;
     const layers=board.layers.filter(l=>!l.hidden&&l.opacity!==0&&!outside(l,board));
     const hasWeather=layers.some(l=>weatherNeeds(l).length);
-    const credits=hasWeather?[...new Set(["QWeather",...["current","daily","hourly"].flatMap(k=>weather?.[k]?.metadata?.attributions||[])])]:[];
     const stamp=JSON.stringify([enabled,this.page,board.width,board.height,board.mode,board.dpi,board.accent,screen.width,screen.height,screen.dpi,
       this.canvas.style.width,this.canvas.parentElement.clientWidth,this.canvas.parentElement.clientHeight,
-      layers.filter(l=>["control","month","week","agenda"].includes(l.kind)),credits,weather?.city,weather?.error]);
+      layers.filter(l=>["control","month","week","agenda"].includes(l.kind)),hasWeather,weather?.city,weather?.error]);
     if(stamp===this.stamp)return;
     this.stamp=stamp;
     this.dates.cancel();
     this.surface.replaceChildren();
     this.surface.inert=!enabled;
     this.controls(this.surface,board,enabled,this.page);
-    if(hasWeather){
+    if(hasWeather&&this.embedded){
       const host=node(this.surface,"div",null,"position:absolute;inset:auto 6px 5px 6px;display:flex;justify-content:center");
-      const name=!this.embedded?label("示例","Sample"):weather?.error||weather?.city||label("选择城市","Choose city");
-      const button=node(host,"md-text-button",[name,...credits].join(" · "),
+      const name=weather?.error||weather?.city||label("选择城市","Choose city");
+      const button=node(host,"md-text-button",name,
         "max-width:100%;background:#fffcfeef;border-radius:18px;--md-text-button-label-text-size:11px;--md-text-button-container-height:32px;--md-sys-color-primary:#393053;line-height:1.15;overflow-wrap:anywhere;");
-      if(enabled&&this.embedded){
+      if(enabled){
         button.style.pointerEvents="auto";
         button.onclick=()=>this.chooseCity();
       }

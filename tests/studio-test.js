@@ -200,6 +200,19 @@
   const weatherLayer={kind:"field",format:"'{实况.天气}' {逐日7.最高温} {逐时24.温度}"};
   expectText(typography.weatherNeeds(weatherLayer).join()==="daily,hourly","weather dependencies");
   const icon={id:"sun",kind:"weather",weatherSource:"hourly",forecastIndex:24,x:0,y:0,w:56,h:56};
+  const {Interactions}=await import(new URL("./interactions.js",document.baseURI).href);
+  for(const embedded of [false,true]){
+    const parent=document.createElement("div"),preview=document.createElement("canvas");
+    parent.append(preview);
+    const flow=new Interactions(preview,()=>{},embedded);
+    const data={city:"北京",hourly:{metadata:{attributions:["QWeather"]}}};
+    flow.sync({...doc,layers:[icon]},doc,true,data);
+    const city=flow.surface.querySelector("md-text-button");
+    expectText(embedded?city?.textContent==="北京"&&typeof city.onclick==="function":!city,
+      "weather keeps only the embedded city selector");
+    flow.sync({...doc,layers:[]},doc,true,data);
+    expectText(!flow.surface.querySelector("md-text-button"),"city selector follows visible weather layers");
+  }
   const button={id:"go",kind:"control",control:"filled",action:"dialog",target:"detail",x:20,y:12,w:96,h:48};
   const design={...dual,layers:[button],pages:[{...dual.landscape,id:"detail",name:"Forecast",layers:[icon]}]};
   // The same assertions run in Chromium and Android WebView, even offline.
