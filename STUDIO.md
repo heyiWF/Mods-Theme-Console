@@ -114,7 +114,7 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 
 `--check` 返回非零表示有差异。检查后用 `--write` 同步固定清单内的文件，再重新构建 APK。客户端渲染器随 APK 更新，主题数据可以单独更换。为每个分支保留 `org.mods.themes.StudioAcceptance` 仪器测试。指定 `clockmods.testRunner` 或 `calendarmods.testRunner` 选择该测试，传入 `kind` 为 clock、calendar 或 pro。默认测试不写入主题库。额外传入 `interactive=true` 时可在系统选择器中手动检验离线包。
 
-交互测试会点击已安装主题中的控件，通过 AndroidX 返回分发器检查页面预览、取消、关闭弹窗和回退。系统边缘手势的视觉效果需要在开启手势导航的设备上另行检查。要验证和风天气直连，请在构建时指定 `-Pqweather.file`，并使用以 `org.mods.accept.` 开头的独立测试包名。ClockMods 用 `-Pclockmods.auditApplicationId`，CalendarMods 用 `-Pcalendarmods.applicationId`。在 `adb shell am instrument` 命令中追加 `-e checkWeather true`，测试会实际查询北京、读取实况和两类预报、绘制图标并恢复原选城。请求计入和风天气用量，默认跳过联网步骤。
+交互测试会点击已安装主题中的控件，通过 AndroidX 返回分发器检查页面预览、取消、关闭弹窗和回退。系统边缘手势的视觉效果需要在开启手势导航的设备上另行检查。要验证天气请求，默认使用 Worker。若需测试旧直连模式，构建时同时传入 `-Pqweather.direct=true` 和 `-Pqweather.file=...`。两种模式均使用以 `org.mods.accept.` 开头的独立测试包名。ClockMods 用 `-Pclockmods.auditApplicationId`，CalendarMods 用 `-Pcalendarmods.applicationId`。在 `adb shell am instrument` 命令中追加 `-e checkWeather true`，测试会实际查询北京、读取实况和两类预报、绘制图标并恢复原选城。请求计入和风天气用量，默认跳过联网步骤。
 
 日程与主题样式验收仅在包名以 `org.mods.accept.studio` 开头的独立测试包中启用。使用空白测试数据，确保 2032 年 2 月 29 日没有手动日程。测试从 1 月 31 日横滑到闰日，通过弹窗添加，再修改和删除日程，同时验证样式面板的取消、保存、单项重置和主题隔离。ClockMods 在同一安装上依次用 `-e kind calendar`、`-e kind clock`、`-e kind calendar` 启动三次仪器测试。两次启动之间保留应用数据，以检查上一次进程退出时的删除是否已经落盘。CalendarMods Pro 用 `-e kind pro`。
 
@@ -132,7 +132,7 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 
 首页 ID 固定为 `home`。可选 `pages` 数组最多 15 项，每项使用唯一 `id`、`name` 和横竖布局，语言、简介和原生模板由项目共享。每个方向沿用单板限制，全稿仍有 512 KiB 上限。所有页面的素材一起校验、发布和安装。页面跳转只接受项目内页面 ID。网页动作单独校验地址并显示确认框。动作与控件名单见 `static/interaction-spec.js`。同一页面的控件值在本次预览中保留，重开后恢复初始值。返回历史最多 32 项，保留首页。Android 仅在有弹窗或子页时拦截返回，根页面由宿主处理。
 
-天气数据由 Android 原生层直接向和风天气请求，见 [客户端配置](README.md#studio-天气服务)。WebView 只读取同源拦截的本地 JSON。天气字段无法指定查询位置、服务地址或脚本。城市为客户端本地选择，主题包不包含天气数据或凭据。
+天气数据由 Android 原生层默认通过 Worker 向和风天气请求，见 [客户端配置](README.md#studio-天气服务)。WebView 只读取同源拦截的本地 JSON。天气字段无法指定查询位置、服务地址或脚本。城市为客户端本地选择，主题包不包含天气数据或凭据。
 
 | 分类 | 可调整的内容 |
 | --- | --- |

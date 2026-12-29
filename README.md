@@ -82,11 +82,10 @@ curl -i http://127.0.0.1:8766/v1/catalog
 
 ## Studio 天气服务
 
-Android 客户端通过 HTTPS 直连和风天气，运营面板与主题目录无需配置天气凭据。编辑器使用本地样例，导出的主题只保存字段和图层。
+天气默认通过 `https://clockmods-weather.ibristlecone.workers.dev` 请求和风天气。客户端只发送查询参数，签名由 Worker 完成。超额或请求失败时不会自动直连。运营面板与主题目录无需配置天气凭据。编辑器使用本地样例，导出的主题只保存字段和图层。
 
-1. 参考各 Android 项目根目录的 `qweather.properties.example`。在本地 `qweather.properties` 填入控制台分配的 `apiHost`（仅域名）、`credentialId`、`developerId`、`projectId` 和 `privateKeyBase64`（Ed25519 PKCS#8 DER 私钥的单行 Base64）。也可用 `-Pqweather.file=/path/to/qweather.properties` 指定仓库外的文件。
-2. 构建 ClockMods Ultimate、Ultimate Compose 或 CalendarMods Pro。客户端用私钥在本地签发短期 JWT。**APK 中的私钥可以被提取。** 请使用专用凭据并监控用量，勿提交凭据文件。更换密钥需要重新构建并分发 APK。未提供凭据也能构建和使用其他功能。
-3. 打开包含天气字段的主题，点击底部的城市按钮搜索并选城。客户端根据可见字段请求实况、未来 7 天或 24 小时预报。实况缓存 10 分钟，预报缓存 30 分钟，城市查询缓存 1 小时。仅在客户端保存所选城市。ClockMods 在「设置 → 天气」底部显示天气服务署名。CalendarMods 仅在查询过天气的对应主题版本的「样式设置 → 天气」底部显示署名。
+1. 正常构建 ClockMods Ultimate、Ultimate Compose 或 CalendarMods Pro 即可。只有显式传入 `-Pqweather.direct=true` 才会读取相应 Android 项目的 `qweather.properties` 并编译本地签名代码。可用 `-Pqweather.file=/path/to/qweather.properties` 指定外部文件。**直连 APK 的私钥可被提取，请勿公开分发。**
+2. 打开包含天气字段的主题，点击底部的城市按钮搜索并选城。客户端根据可见字段请求实况、未来 7 天或 24 小时预报。实况缓存 10 分钟，预报缓存 30 分钟，城市查询缓存 1 小时。仅在客户端保存所选城市。ClockMods 在「设置 → 天气」底部显示天气服务署名。CalendarMods 仅在查询过天气的对应主题版本的「样式设置 → 天气」底部显示署名。
 
 ## 运营操作
 
