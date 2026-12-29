@@ -132,7 +132,7 @@ node sync-player.mjs --check ../clock-ultimate ../clock-compose ../calendar-pro
 
 首页 ID 固定为 `home`。可选 `pages` 数组最多 15 项，每项使用唯一 `id`、`name` 和横竖布局，语言、简介和原生模板由项目共享。每个方向沿用单板限制，全稿仍有 512 KiB 上限。所有页面的素材一起校验、发布和安装。页面跳转只接受项目内页面 ID。网页动作单独校验地址并显示确认框。动作与控件名单见 `static/interaction-spec.js`。同一页面的控件值在本次预览中保留，重开后恢复初始值。返回历史最多 32 项，保留首页。Android 仅在有弹窗或子页时拦截返回，根页面由宿主处理。
 
-天气数据由 Android 原生层默认通过 Worker 向和风天气请求，见 [客户端配置](README.md#studio-天气服务)。WebView 只读取同源拦截的本地 JSON。天气字段无法指定查询位置、服务地址或脚本。城市为客户端本地选择，主题包不包含天气数据或凭据。
+天气数据由 Android 原生层优先通过 weather.greenlandshadow.me 请求，主域名不可用时由宿主切换至备用 Worker，见 [客户端配置](README.md#studio-天气服务)。WebView 只读取同源拦截的本地 JSON。天气字段无法指定查询位置、服务地址或脚本。城市为客户端本地选择，主题包不包含天气数据或凭据。
 
 | 分类 | 可调整的内容 |
 | --- | --- |
